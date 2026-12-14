@@ -232,7 +232,7 @@ svg{display:block}
 
 /* soft fade under the floating tab bar so scrolling content never looks cut */
 .shell::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(var(--sab) + 44px);z-index:44;pointer-events:none;
-  background:linear-gradient(to bottom,color-mix(in srgb,var(--bg) 0%,transparent),var(--bg) 85%)}
+  background:linear-gradient(to bottom,color-mix(in srgb,var(--bg) 0%,transparent),var(--bg) 55%)}
 @media (min-width:1024px){.shell::after{display:none}}
 
 /* ---------------- Cards, lists ---------------- */
