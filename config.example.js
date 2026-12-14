@@ -7,6 +7,6 @@
 window.APP_CONFIG = Object.freeze({
   SUPABASE_URL: "https://YOUR-PROJECT-REF.supabase.co",
   SUPABASE_ANON_KEY: "YOUR-SUPABASE-ANON-KEY",
-  APP_NAME: "My Budget",
+  APP_NAME: "Keel",
   APP_VERSION: "dev"
 });

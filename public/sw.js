@@ -1,4 +1,4 @@
-/* My Budget service worker
+/* Keel service worker
    - Versioned cache: VERSION is stamped by scripts/build-config.mjs on every deploy.
    - Navigations / index.html: network-first (always fresh when online), cached copy offline.
    - Same-origin static assets: cache-first.
@@ -6,7 +6,7 @@
    - Never calls skipWaiting() by itself: the page asks (SKIP_WAITING) when the user taps
      "Update ready" or when the app is backgrounded / reopened. */
 const VERSION = "__BUILD_VERSION__";
-const CACHE = "mybudget-v2.1-" + VERSION;   // v2.1 = guest-first release (prefix bump forces a fresh cache)
+const CACHE = "keel-v2.2-" + VERSION;   // v2.2 = Keel rebrand (prefix bump forces a fresh cache)
 const PRECACHE = [
   "/", "/app.js", "/app.css", "/config.js", "/vendor/chart.umd.min.js", "/vendor/supabase.js",
   "/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-192.png",

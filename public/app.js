@@ -1,6 +1,6 @@
 "use strict";
 /* =====================================================================
-   My Budget — app.js
+   Keel — app.js
    All application code lives here (no inline scripts, so the strict
    Content-Security-Policy `script-src 'self'` holds).
 
@@ -18,8 +18,8 @@
    ===================================================================== */
 
 /* ================= 1. CONFIG & HELPERS ================= */
-const CFG = Object.assign({ SUPABASE_URL: "", SUPABASE_ANON_KEY: "", APP_NAME: "My Budget", APP_VERSION: "dev" }, window.APP_CONFIG || {});
-const APP_NAME = String(CFG.APP_NAME || "My Budget");
+const CFG = Object.assign({ SUPABASE_URL: "", SUPABASE_ANON_KEY: "", APP_NAME: "Keel", APP_VERSION: "dev" }, window.APP_CONFIG || {});
+const APP_NAME = String(CFG.APP_NAME || "Keel");
 const CONTACT_EMAIL = "gwynnllc@proton.me";
 const OPERATOR = "Gwynn LLC";
 const IS_CONFIGURED = /^https:\/\/[^\s/]+$/i.test(String(CFG.SUPABASE_URL || "").replace(/\/+$/, "")) &&
@@ -1393,7 +1393,7 @@ screens.settings = function (el) {
     <button type="button" class="row danger" id="resetAll">Erase All Budget Data</button>
     ${guest ? "" : `<button type="button" class="row danger" data-action="delete-account">Delete Account…</button>`}</div>
   <p class="group-foot">${guest ? "Erasing removes the budget saved on this device." : "Erasing budget data keeps your account. Deleting your account permanently removes your account and everything stored with it."}</p>
-  <p class="group-foot" style="text-align:center;margin-top:22px">${esc(APP_NAME)} · Version ${esc(CFG.APP_VERSION || "dev")}<br>Operated by ${OPERATOR}</p>`;
+  <img class="about-ico" src="apple-touch-icon.png" alt="" width="56" height="56"><p class="group-foot" style="text-align:center;margin-top:8px">${esc(APP_NAME)} · Version ${esc(CFG.APP_VERSION || "dev")}<br>Operated by ${OPERATOR}</p>`;
 
   $$("[data-theme]", el).forEach(b => b.addEventListener("click", () => { setTheme(b.dataset.theme); setSegment(b.parentNode, b.dataset.theme, "theme"); setTimeout(render, 250); }));
   $$("[data-ci]", el).forEach(s => s.addEventListener("change", () => { state.categories[+s.dataset.ci].type = s.value; commit(); }));

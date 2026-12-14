@@ -1,4 +1,4 @@
-# My Budget — v2
+# Keel — v2
 
 A personal budget planner (PWA) that works **guest-first** (no account needed, data on the device) with optional email/password accounts and cloud sync, built on **Supabase**, hosted on **Vercel** (primary) or **Cloudflare Pages** (alternative). Zero runtime CDNs, zero npm dependencies. Operated by **Gwynn LLC** · contact **gwynnllc@proton.me**.
 
@@ -57,7 +57,7 @@ design/                 icon generator (make_icons.py) + 1024px store icon
 - **Leaked password protection** (HaveIBeenPwned check): **on** if your plan includes it (Pro and above). The app shows a friendly “choose a stronger password” message when it triggers.
 
 **Authentication → Emails → SMTP Settings — strongly recommended**
-Supabase's built-in email sender is for testing only: it is heavily rate-limited and may only deliver to your own team's addresses. Before launch, set **custom SMTP** (e.g. Postmark, Resend, Amazon SES, Mailgun) with a sender like `My Budget <no-reply@yourdomain>` and set up SPF/DKIM for the domain. Then customize **Email Templates** (Confirm signup, Reset password) with the app name.
+Supabase's built-in email sender is for testing only: it is heavily rate-limited and may only deliver to your own team's addresses. Before launch, set **custom SMTP** (e.g. Postmark, Resend, Amazon SES, Mailgun) with a sender like `Keel <no-reply@yourdomain>` and set up SPF/DKIM for the domain. Then customize **Email Templates** (Confirm signup, Reset password) with the app name.
 
 **Authentication → Rate Limits**: defaults are fine; raise “emails per hour” after configuring SMTP.
 
@@ -84,7 +84,7 @@ Without env vars the build writes a placeholder `config.js` and the app runs in 
 4. **Environment Variables** (apply to **Production** and **Preview**):
    - `SUPABASE_URL` = your Project URL
    - `SUPABASE_ANON_KEY` = your anon/publishable key
-   - `APP_NAME` = `My Budget` (optional)
+   - `APP_NAME` = `Keel` (optional)
    - `SITE_URL` = `https://mybudget.example.com` (optional; adds Canonical/Policy lines to security.txt)
 5. **Deploy.** If a variable is missing the build fails with a clear message instead of shipping a broken app.
 6. **Settings → Domains** → add your domain, then make sure it is the **Site URL** in Supabase (step 2).
@@ -111,7 +111,7 @@ Security headers, `/` → `index.html`, `sw.js` no-cache and `assetlinks.json` a
 - **Sync** (signed in only) — local-first. Each user's budget is cached in `localStorage` under `budgetApp.v2.<user id>`. Every edit saves locally at once and upserts `public.budgets` ~1.5 s later. Last write wins on `updated_at`. Pulls on sign-in, on app focus / becoming visible, and every 3 minutes while visible (no realtime channel). Offline edits are kept and pushed on reconnect. Status pill: **Saved / Syncing / Offline** (or “Not synced” with automatic retry).
 - **Import** — on a device that has the old `budgetApp.v1` data, the app offers to import it (into the guest budget, or into the account when signed in; also available later in Settings).
 - **Delete account** — Settings → Delete Account → type `DELETE` → `rpc('delete_user')` → local data cleared → signed out → fresh, empty guest budget.
-- **Service worker** — versioned cache (`mybudget-v2.1-<content hash>`, hash stamped at build; bump the prefix for major releases); network-first for pages, cache-first for static files; never caches Supabase or non-GET requests. Updates are never forced mid-use: an “Update ready — Tap to refresh” pill appears, and if not tapped the update is applied automatically the next time the app is backgrounded or opened. Checks for updates on load, hourly and when the app becomes visible.
+- **Service worker** — versioned cache (`keel-v2.2-<content hash>`, hash stamped at build; bump the prefix for major releases); network-first for pages, cache-first for static files; never caches Supabase or non-GET requests. Updates are never forced mid-use: an “Update ready — Tap to refresh” pill appears, and if not tapped the update is applied automatically the next time the app is backgrounded or opened. Checks for updates on load, hourly and when the app becomes visible.
 - **CSP** — `script-src 'self'`: no inline scripts or inline event handlers anywhere (CI enforces this). All user text inserted into HTML is escaped.
 
 ## 7. Android (Google Play, TWA) — moving to the new domain
@@ -149,4 +149,4 @@ Verify with Google's Statement List tester or `adb shell pm get-app-links <packa
 
 - **security.txt** `Expires: 2027-12-13` — renew yearly (CI fails once it has passed, as a reminder).
 - Updating supabase-js: download `https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js` into `public/vendor/`.
-- Changing the app name: set `APP_NAME` (the app, manifest and policy pages pick it up); regenerate icons with `python3 design/make_icons.py` (needs Pillow) if you change the brand.
+- Changing the app name: set `APP_NAME` (the app, manifest and policy pages pick it up); regenerate icons with `python3 design/make_icons.py` (needs `pip install cairosvg pillow`) if you change the brand.

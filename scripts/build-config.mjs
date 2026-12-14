@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency build for My Budget.
+ * Zero-dependency build for Keel.
  *
  *   node scripts/build-config.mjs
  *
@@ -8,7 +8,7 @@
  * 2. Writes dist/config.js from environment variables:
  *      SUPABASE_URL        https://<ref>.supabase.co
  *      SUPABASE_ANON_KEY   the anon / publishable key (NEVER the service_role / secret key)
- *      APP_NAME            optional, default "My Budget"
+ *      APP_NAME            optional, default "Keel"
  *      SITE_URL            optional, adds Canonical/Policy to .well-known/security.txt
  * 3. Stamps a content hash into dist/sw.js so every deploy with changes ships a new
  *    service-worker version (which the app then applies seamlessly).
@@ -44,7 +44,7 @@ const warn = msg => console.warn("⚠ build-config: " + msg);
 
 let url = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
 let key = String(env.SUPABASE_ANON_KEY || env.SUPABASE_PUBLISHABLE_KEY || "").trim();
-const appName = String(env.APP_NAME || "My Budget").trim() || "My Budget";
+const appName = String(env.APP_NAME || "Keel").trim() || "Keel";
 
 if (!url || !key) {
   const missing = [!url && "SUPABASE_URL", !key && "SUPABASE_ANON_KEY"].filter(Boolean).join(" and ");
@@ -120,7 +120,7 @@ writeFileSync(swPath, readFileSync(swPath, "utf8").replace("__BUILD_VERSION__", 
 // Keep the manifest name in sync with APP_NAME
 const manPath = join(OUT, "manifest.webmanifest");
 const man = JSON.parse(readFileSync(manPath, "utf8"));
-if (appName !== "My Budget") { man.name = appName; if (appName.length <= 12) man.short_name = appName; }
+if (appName !== "Keel") { man.name = appName; if (appName.length <= 12) man.short_name = appName; }
 writeFileSync(manPath, JSON.stringify(man, null, 2) + "\n");
 
 const leftover = join(SRC, "config.js");

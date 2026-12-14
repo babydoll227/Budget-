@@ -1,5 +1,5 @@
 -- =====================================================================
--- My Budget — Supabase schema
+-- Keel — Supabase schema
 -- Run once in Supabase: Dashboard → SQL Editor → New query → paste → Run.
 -- Safe to re-run (idempotent): uses IF NOT EXISTS / OR REPLACE / DROP ... IF EXISTS.
 -- =====================================================================
@@ -23,7 +23,7 @@ create table if not exists public.budgets (
   constraint budgets_data_size check (pg_column_size(data) < 1048576)
 );
 
-comment on table  public.budgets            is 'One budget document per user (My Budget app). Protected by RLS: owner-only access.';
+comment on table  public.budgets            is 'One budget document per user (Keel app). Protected by RLS: owner-only access.';
 comment on column public.budgets.data       is 'Whole budget state as JSON (categories, transactions, bills, ...). Amounts are integer cents.';
 comment on column public.budgets.updated_at is 'Time of the last edit, set by the client; used for last-write-wins sync.';
 

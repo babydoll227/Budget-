@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "My Budget",
-  "short_name": "Budget",
-  "description": "Plan your year, track spending, pay off debt and grow savings — synced securely to your account.",
+  "name": "Keel",
+  "short_name": "Keel",
+  "description": "Keel — plan your year, track spending, pay off debt and grow savings.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
