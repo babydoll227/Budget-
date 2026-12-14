@@ -1,0 +1,14 @@
+{
+  "name": "my-budget",
+  "version": "2.0.0",
+  "private": true,
+  "description": "My Budget — personal budget planner PWA backed by Supabase. Zero dependencies.",
+  "scripts": {
+    "build": "node scripts/build-config.mjs",
+    "check": "node scripts/check.mjs && node scripts/build-config.mjs && node scripts/check.mjs dist",
+    "serve": "node scripts/serve.mjs",
+    "dev": "node scripts/build-config.mjs && node scripts/serve.mjs"
+  },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED"
+}

@@ -1,0 +1,5 @@
+# Cloudflare Pages redirects.
+# "/" already serves index.html, unknown paths serve 404.html, and Pages redirects /index.html -> /
+# on its own. A rewrite such as "/  /index.html  200" would create a redirect loop on Pages,
+# so no rules are needed. Add real redirects below if you ever move pages, e.g.:
+# /help  /support.html  301

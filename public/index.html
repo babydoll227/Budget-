@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My Budget</title>
+<meta name="description" content="Plan your year, track spending, pay off debt and grow savings. No account needed — sign in any time to sync across devices.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My Budget">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="app.css">
+<!-- No inline scripts anywhere: the Content-Security-Policy only allows script files from this origin. -->
+<script defer src="vendor/chart.umd.min.js"></script>
+<script defer src="vendor/supabase.js"></script>
+<script defer src="config.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<div id="boot" class="boot" role="status" aria-label="Loading"><div class="spinner"></div></div>
+
+<!-- Account screens (sign in / create account / forgot / reset / check email), opened from Settings -->
+<main id="auth" class="auth" hidden></main>
+
+<!-- The app (guest mode or signed in) -->
+<div id="app" class="shell" hidden>
+  <nav class="sidebar" id="sidebar" aria-label="Sections"></nav>
+  <div class="content-col">
+    <header class="topbar" id="topbar">
+      <div class="left" id="navLeft"></div>
+      <div class="mini-title" id="miniTitle" aria-hidden="true"></div>
+      <div class="right">
+        <span class="sync" id="syncPill" role="status" aria-live="polite"></span>
+        <button class="iconbtn" id="addBtn" type="button" aria-label="Add transaction"></button>
+      </div>
+    </header>
+    <main class="main" id="main">
+      <h1 class="large-title" id="pageTitle"></h1>
+      <div id="content"></div>
+    </main>
+  </div>
+  <nav class="tabbar" id="tabbar" aria-label="Tabs"></nav>
+</div>
+
+<button type="button" class="update-pill" id="updatePill" hidden>
+  <span class="dot" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  <span>Update ready</span><span class="sub">— Tap to refresh</span>
+</button>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="sheetRoot"></div>
+<noscript><p style="padding:24px;font-family:system-ui">My Budget needs JavaScript to run.</p></noscript>
+</body>
+</html>

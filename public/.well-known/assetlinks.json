@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.netlify.expense_tracker_budget_tracker.twa",
+        "sha256_cert_fingerprints": ["A5:7D:E1:90:45:8F:5F:50:17:FF:A9:EC:89:25:7B:59:47:BF:86:B1:35:5E:CE:8A:B3:AB:0F:B3:35:C0:DB:AE"]
+      }
+    }]

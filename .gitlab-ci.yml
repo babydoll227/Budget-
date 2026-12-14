@@ -1,0 +1,18 @@
+# GitLab equivalent of .github/workflows/ci.yml — runs on pushes and merge requests.
+image: node:20-alpine
+
+stages:
+  - check
+
+check:
+  stage: check
+  script:
+    - node --version
+    - node scripts/check.mjs            # node --check on all JS, JSON validity, no inline scripts, security.txt
+    - node scripts/build-config.mjs     # builds dist/ with placeholder config (no secrets in CI)
+    - node scripts/check.mjs dist
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH

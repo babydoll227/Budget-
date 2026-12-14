@@ -1,0 +1,15 @@
+# build output (generated config.js lives here)
+dist/
+public/config.js
+# secrets
+.env
+.env.*
+!.env.example
+# tooling
+node_modules/
+.vercel/
+.wrangler/
+.DS_Store
+
+# local public keys copy
+.supabase-public.env

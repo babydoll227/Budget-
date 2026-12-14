@@ -1,0 +1,19 @@
+# Runs on every push and pull request. Zero dependencies — just Node.
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check sources (node --check, JSON, no inline scripts, security.txt)
+        run: node scripts/check.mjs
+      - name: Build with placeholder config (no secrets in CI)
+        run: node scripts/build-config.mjs
+      - name: Check build output
+        run: node scripts/check.mjs dist

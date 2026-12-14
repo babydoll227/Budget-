@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Security — My Budget</title>
+<meta name="description" content="How My Budget protects your data and how to report a vulnerability.">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="legal.css">
+<script defer src="config.js"></script>
+<script defer src="legal.js"></script>
+</head>
+<body>
+<header class="top"><div class="in"><a class="back" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg><span data-app-name>My Budget</span></a><span class="brand"><img src="apple-touch-icon.png" alt="" width="26" height="26">Security</span></div></header>
+<main>
+<h1>Security</h1>
+<p class="eff">Effective December 13, 2026</p>
+<p class="lead">Your budget is personal. Here is how <span data-app-name>My Budget</span> protects it, and how to report a security issue.</p>
+
+<section><h2>How your data is protected</h2><ul>
+<li><b>Encrypted in transit.</b> The App is served only over HTTPS with HTTP Strict Transport Security, and every connection to our database uses TLS.</li>
+<li><b>Per-user isolation.</b> Budget data lives in a database table with row-level security enforced: database rules allow a signed-in account to read or change only its own record. The public key built into the App cannot bypass these rules.</li>
+<li><b>Hashed passwords.</b> Passwords are never stored in readable form — our authentication provider stores only a salted one-way hash. Passwords must be at least 8 characters, and email addresses must be confirmed before an account can sign in.</li>
+<li><b>Encrypted at rest.</b> Our database provider encrypts stored data and backups.</li>
+<li><b>Locked-down app.</b> A strict Content-Security-Policy allows code only from our own site, the App cannot be framed by other sites, and it loads no third-party scripts, ads, analytics or trackers. Text you enter is escaped before it is displayed.</li>
+<li><b>Your controls.</b> Change your password in Settings, reset it by email, sign out to remove your data from a shared device, or delete your account to permanently remove everything.</li></ul></section>
+
+<section><h2>Keeping your account safe</h2><ul>
+<li>Use a unique password you don’t use anywhere else — a password manager helps.</li>
+<li>Sign out on devices you share with others.</li>
+<li>We will never ask for your password by email. Password-reset emails only ever link to this site.</li></ul></section>
+
+<section><h2>Responsible disclosure</h2>
+<p>If you believe you’ve found a security vulnerability, please email <a href="mailto:gwynnllc@proton.me?subject=Security%20report">gwynnllc@proton.me</a> with a description, steps to reproduce, and the potential impact. We will acknowledge your report within 5 business days, keep you updated, and credit you if you wish once it is fixed.</p>
+<p>When researching, please:</p><ul>
+<li>Only test against accounts you own, and never access, modify or delete other people’s data.</li>
+<li>Avoid denial-of-service, spam, social engineering and physical attacks.</li>
+<li>Give us reasonable time to fix the issue before disclosing it publicly.</li></ul>
+<p>We will not pursue legal action against good-faith research that follows these guidelines. Our machine-readable contact is published at <a href="/.well-known/security.txt">/.well-known/security.txt</a>.</p></section>
+</main>
+<footer><nav><a href="/">Open app</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="security.html">Security</a><a href="support.html">Support</a></nav>
+<p>© 2026 Gwynn LLC · <a href="mailto:gwynnllc@proton.me">gwynnllc@proton.me</a></p></footer>
+</body>
+</html>
