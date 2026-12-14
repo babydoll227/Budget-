@@ -23,7 +23,7 @@
 <section><h2>How your data is protected</h2><ul>
 <li><b>Encrypted in transit.</b> The App is served only over HTTPS with HTTP Strict Transport Security, and every connection to our database uses TLS.</li>
 <li><b>Per-user isolation.</b> Budget data lives in a database table with row-level security enforced: database rules allow a signed-in account to read or change only its own record. The public key built into the App cannot bypass these rules.</li>
-<li><b>Hashed passwords.</b> Passwords are never stored in readable form — our authentication provider stores only a salted one-way hash. Passwords must be at least 8 characters, and email addresses must be confirmed before an account can sign in.</li>
+<li><b>Hashed passwords.</b> Passwords are never stored in readable form — our authentication provider stores only a salted one-way hash. Passwords must be at least 8 characters.</li>
 <li><b>Encrypted at rest.</b> Our database provider encrypts stored data and backups.</li>
 <li><b>Locked-down app.</b> A strict Content-Security-Policy allows code only from our own site, the App cannot be framed by other sites, and it loads no third-party scripts, ads, analytics or trackers. Text you enter is escaped before it is displayed.</li>
 <li><b>Your controls.</b> Change your password in Settings, reset it by email, sign out to remove your data from a shared device, or delete your account to permanently remove everything.</li></ul></section>
