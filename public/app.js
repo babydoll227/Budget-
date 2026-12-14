@@ -84,7 +84,9 @@ const ICON_PATHS = {
   circleHalf: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
   calendarCheck: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m9 15 2 2 4-4"/>',
   sparkle: '<path d="M12 3.5 13.8 10 20.5 12l-6.7 2L12 20.5 10.2 14 3.5 12l6.7-2z"/>',
-  arrowUpRight: '<path d="M7 17 17 7M8.5 7H17v8.5"/>'
+  arrowUpRight: '<path d="M7 17 17 7M8.5 7H17v8.5"/>',
+  flag: '<path d="M5.5 21V4"/><path d="M5.5 4.5h11.5l-2.3 4.2 2.3 4.3H5.5"/>',
+  trendDown: '<path d="M3.5 7 9 12.5l4-3 7.5 7.5"/><path d="M15.5 17h5v-5"/>'
 };
 function ic(name, extra = "") {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${ICON_PATHS[name] || ""}</svg>`;
@@ -224,6 +226,23 @@ function toggleSwitch(attrs, checked, label) {
 function emptyState(icon, title, text, actionHTML = "") {
   return `<div class="empty"><div class="e-ico">${ic(icon)}</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${actionHTML}</div>`;
 }
+/** Progress ring (SVG). pct 0–100; cls: ok | warn | over | good. */
+function ring(pct, cls, inner, size = "") {
+  const r = 42, c = 2 * Math.PI * r, p = Math.max(0, Math.min(isFinite(pct) ? pct : 0, 100)), off = c * (1 - p / 100);
+  return `<div class="ring ${size}" role="img" aria-label="${Math.round(p)}%"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="trk" cx="50" cy="50" r="${r}" fill="none" stroke-width="8"/>` +
+    `<circle class="arc ${cls || ""}" cx="50" cy="50" r="${r}" fill="none" stroke-width="8" stroke-linecap="round" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}" style="--c:${c.toFixed(2)}${p <= 0 ? ";stroke-opacity:0" : ""}"/></svg><div class="ring-val">${inner}</div></div>`;
+}
+/** Count money figures up from zero when a screen first appears (skipped with reduced motion). */
+function countUps(root) {
+  const nodes = $$("[data-count]", root);
+  if (!nodes.length || reduceMotion()) return;
+  const t0 = performance.now(), D = 650;
+  const paint = k => nodes.forEach(n => { const v = Math.round(+n.dataset.count * k); n.textContent = n.dataset.signed ? fmtSigned(v) : fmt(v); });
+  paint(0);
+  const step = now => { const k = Math.min((now - t0) / D, 1); paint(1 - Math.pow(1 - k, 3)); if (k < 1 && nodes[0].isConnected) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+const money = (cents, signed = false) => `<span data-count="${Math.round(cents) || 0}"${signed ? ' data-signed="1"' : ""}>${signed ? fmtSigned(cents) : fmt(cents)}</span>`;
 function setBusy(btn, busy, label) {
   if (!btn) return;
   if (busy) { btn.dataset.label = btn.innerHTML; btn.innerHTML = `<span class="spinner sm"></span>`; btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
@@ -624,7 +643,7 @@ const ROUTES = {
   annual: { title: "Budget", tab: "budget", icon: "bars", label: "Annual Totals" },
   activity: { title: "Activity", tab: "activity", icon: "list" },
   calendar: { title: "Activity", tab: "activity", icon: "calendar", label: "Calendar" },
-  plan: { title: "Plan", tab: "plan", icon: "checklist" },
+  plan: { title: "Goals", tab: "plan", icon: "flag", label: "Goals & Bills" },
   bills: { title: "Bills", tab: "plan", parent: "plan", icon: "calendarCheck", color: "c-red" },
   recurring: { title: "Recurring", tab: "plan", parent: "plan", icon: "repeat", color: "c-indigo" },
   sinking: { title: "Sinking Funds", tab: "plan", parent: "plan", icon: "banknote", color: "c-green" },
@@ -637,10 +656,10 @@ const ROUTES = {
   forecast: { title: "Investment Forecast", tab: "more", parent: "more", icon: "chartline", color: "c-green" },
   settings: { title: "Settings", tab: "more", parent: "more", icon: "gear", color: "c-gray" }
 };
-const TABS = [["dashboard", "house", "Home"], ["budget", "chartpie", "Budget"], ["activity", "list", "Activity"], ["plan", "checklist", "Plan"], ["more", "ellipsis", "More"]];
+const TABS = [["dashboard", "house", "Home"], ["budget", "chartpie", "Budget"], ["activity", "list", "Activity"], ["plan", "flag", "Goals"], ["more", "ellipsis", "More"]];
 const SIDEBAR = [
   ["Overview", ["dashboard", "budget", "annual", "activity", "calendar"]],
-  ["Planning", ["bills", "recurring", "sinking", "debt", "nospend"]],
+  ["Planning", ["plan", "sinking", "debt", "bills", "recurring", "nospend"]],
   ["Insights", ["rule", "dist", "networth", "forecast"]],
   ["", ["settings"]]
 ];
@@ -694,9 +713,27 @@ const charts = {};
 function pal() {
   const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
   return { accent: v("--accent"), green: v("--green"), red: v("--red"), orange: v("--orange"), indigo: v("--indigo"), purple: v("--purple"), pink: v("--pink"),
-    teal: v("--teal"), mint: v("--mint"), cyan: v("--cyan"), yellow: v("--yellow"), brown: v("--brown"), label2: v("--label2"), sep: v("--sep"), bg2: v("--bg2") };
+    teal: v("--teal"), mint: v("--mint"), cyan: v("--cyan"), yellow: v("--yellow"), brown: v("--brown"), label2: v("--label2"), label3: v("--label3"), sep: v("--sep"), bg2: v("--bg2"),
+    pos: v("--pos-bar"), neg: v("--neg-bar"), d: ["--d1", "--d2", "--d3", "--d4", "--d5", "--d6"].map(v) };
 }
-const seriesColors = p => [p.accent, p.orange, p.green, p.purple, p.pink, p.teal, p.indigo, p.yellow, p.red, p.mint, p.brown, p.cyan];
+/* restrained six-colour data palette (indigo family + earthy neutrals), repeated with lighter tints */
+const seriesColors = p => p.d.concat(p.d.map(c => hexA(c, .55)));
+/** "#RRGGBB" (or "#RGB") + alpha → rgba(); anything else is returned unchanged. */
+function hexA(c, a) {
+  let h = String(c || "").trim();
+  if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(h)) return h;
+  if (h.length === 4) h = "#" + h.slice(1).split("").map(x => x + x).join("");
+  const n = parseInt(h.slice(1), 16);
+  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+}
+/** Vertical gradient for Chart.js bars / areas (scriptable option). */
+const vGrad = (color, top, bottom) => ctx => {
+  const ch = ctx.chart, area = ch.chartArea;
+  if (!area) return hexA(color, top);
+  const g = ch.ctx.createLinearGradient(0, area.bottom, 0, area.top);
+  g.addColorStop(0, hexA(color, bottom)); g.addColorStop(1, hexA(color, top));
+  return g;
+};
 function chartSetup() {
   if (!window.Chart) return;
   const p = pal();
@@ -710,8 +747,10 @@ function chartSetup() {
   Chart.defaults.plugins.legend.labels.pointStyle = "circle";
   Chart.defaults.plugins.legend.labels.boxWidth = 8;
   Chart.defaults.plugins.legend.labels.boxHeight = 8;
-  Chart.defaults.plugins.tooltip.backgroundColor = "rgba(30,30,32,.92)";
-  Chart.defaults.plugins.tooltip.cornerRadius = 10;
+  Chart.defaults.plugins.tooltip.backgroundColor = "rgba(22,22,28,.92)";
+  Chart.defaults.plugins.tooltip.cornerRadius = 12;
+  Chart.defaults.plugins.legend.labels.padding = 16;
+  Chart.defaults.elements.bar.borderSkipped = false;
   Chart.defaults.plugins.tooltip.padding = 10;
   Chart.defaults.plugins.tooltip.displayColors = false;
 }
@@ -721,7 +760,9 @@ function drawChart(id, config) {
   if (charts[id]) charts[id].destroy();
   charts[id] = new Chart(cv, config);
 }
-const moneyAxis = { ticks: { callback: v => "$" + Number(v).toLocaleString() }, grid: { drawTicks: false }, border: { display: false } };
+const shortMoney = v => { const n = Number(v), a = Math.abs(n); return (n < 0 ? "−$" : "$") + (a >= 1e6 ? +(a / 1e6).toFixed(1) + "M" : a >= 1000 ? +(a / 1000).toFixed(1) + "k" : a.toLocaleString()); };
+const moneyAxis = { ticks: { callback: shortMoney, maxTicksLimit: 4, padding: 8 }, grid: { display: false, drawTicks: false }, border: { display: false } };
+const catAxis = { grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 8 } };
 
 /* ================= MAIN RENDER ================= */
 function render() {
@@ -741,7 +782,9 @@ function render() {
   el.className = "view" + (lastRendered !== route ? " anim" : "");
   content.appendChild(el);
   (screens[route] || screens.dashboard)(el);
+  const fresh = lastRendered !== route;
   lastRendered = route;
+  if (fresh) countUps(el);
   requestAnimationFrame(() => { layoutSegments(el); updateTopbar(); });
   if (focusSel) { const f = el.querySelector(focusSel); if (f) try { f.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
 }
@@ -770,7 +813,7 @@ function scrollMonthsIntoView(el) {
 const parseMoney = v => { const n = parseFloat(String(v).replace(/[$,\s]/g, "")); return isFinite(n) ? n : NaN; };
 const toCents = v => Math.round(v * 100);
 const centsInput = c => (c ? (c / 100).toFixed(2) : "");
-const typeIcon = t => ({ Needs: ["house", "c-blue"], Wants: ["sparkle", "c-orange"], Savings: ["banknote", "c-green"], Income: ["download", "c-indigo"] }[t] || ["tray", "c-gray"]);
+const typeIcon = t => ({ Needs: ["house", "c-blue"], Wants: ["sparkle", "c-blue"], Savings: ["banknote", "c-blue"], Income: ["download", "c-green"] }[t] || ["tray", "c-gray"]);
 function dayLabel(iso) {
   const [y, m, d] = iso.split("-").map(Number);
   const dt = new Date(y, m - 1, d);
@@ -785,8 +828,10 @@ function filterTx(list) {
   return list.filter(t => (!f.month || monthKey(t.date) === f.month) && (!f.cat || t.category === f.cat) &&
     (!q || (t.description + " " + t.category + " " + t.account).toLowerCase().includes(q)));
 }
-function filterControls(withSearch) {
+function filterControls(withSearch, compact = false) {
   const f = ui.filters;
+  if (compact) return `<div class="filters"><label class="sr-only" for="fMonth">Month</label><select id="fMonth">${opt("", "All months", !f.month)}${MONTHS_LONG.map((m, i) => opt(ymKey(i + 1), m, f.month === ymKey(i + 1))).join("")}</select>
+    <label class="sr-only" for="fCat">Category</label><select id="fCat">${opt("", "All categories", !f.cat)}${catOptions(f.cat)}</select></div>`;
   return `<div class="flexrow" style="margin-bottom:16px">
     <div class="field"><label for="fMonth">Month</label><select id="fMonth">${opt("", "All months", !f.month)}${MONTHS_LONG.map((m, i) => opt(ymKey(i + 1), m + " " + Y, f.month === ymKey(i + 1))).join("")}</select></div>
     <div class="field"><label for="fCat">Category</label><select id="fCat">${opt("", "All categories", !f.cat)}${catOptions(f.cat)}</select></div>
@@ -824,29 +869,45 @@ function monthlyTrend(txns) {
   });
   return arr;
 }
+/** Smooth (Catmull-Rom → cubic Bézier) path through points, control points clamped to the plot. */
+function smoothPath(pts, top, bottom) {
+  if (!pts.length) return "";
+  const cl = y => Math.min(Math.max(y, top), bottom), f = n => n.toFixed(1);
+  let d = `M${f(pts[0][0])} ${f(pts[0][1])}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2, t = 0.18;
+    d += ` C${f(p1[0] + (p2[0] - p0[0]) * t)} ${f(cl(p1[1] + (p2[1] - p0[1]) * t))} ${f(p2[0] - (p3[0] - p1[0]) * t)} ${f(cl(p2[1] - (p3[1] - p1[1]) * t))} ${f(p2[0])} ${f(p2[1])}`;
+  }
+  return d;
+}
 function trendSVG(data, view) {
   const p = pal();
   const vals = view === "total" ? data.map(d => d.total) : data.flatMap(d => [d.Needs, d.Wants, d.Savings]);
   const max = Math.max(...vals, 0);
-  if (!(max > 0)) return emptyState("chartline", "No spending yet", "Add a transaction and your monthly trend appears here.");
-  const W = 560, H = 260, P = { l: 62, r: 12, t: 14, b: 32 }, iw = W - P.l - P.r, ih = H - P.t - P.b;
-  const yPos = v => P.t + ih - (max > 0 ? v / max * ih : 0);
-  let svg = `<svg class="trend-svg" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:300px" role="img" aria-label="Monthly spending trend">`;
-  for (let i = 0; i <= 4; i++) {
-    const v = max / 4 * i, yy = yPos(v);
-    svg += `<line class="grid" x1="${P.l}" y1="${yy.toFixed(1)}" x2="${W - P.r}" y2="${yy.toFixed(1)}" stroke-width="1"/>`;
-    svg += `<text x="${P.l - 8}" y="${(yy + 4).toFixed(1)}" font-size="14" text-anchor="end">$${Math.round(v / 100).toLocaleString()}</text>`;
-  }
-  MONTHS.forEach((m, i) => { svg += `<text x="${(P.l + iw * i / 11).toFixed(1)}" y="${H - 8}" font-size="13" text-anchor="middle">${m}</text>`; });
-  const line = (arr, color, label) => {
-    const pts = arr.map((v, i) => [P.l + iw * i / 11, yPos(v)]);
-    svg += `<path d="${pts.map((pt, i) => (i ? "L" : "M") + pt[0].toFixed(1) + " " + pt[1].toFixed(1)).join(" ")}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
-    pts.forEach((pt, i) => { svg += `<circle cx="${pt[0].toFixed(1)}" cy="${pt[1].toFixed(1)}" r="3.5" fill="${color}"><title>${label} — ${MONTHS[i]}: ${fmt(arr[i])}</title></circle>`; });
+  if (!(max > 0)) return emptyState("chartline", "No spending yet", "Add a transaction and your monthly trend appears here.", `<button type="button" class="btn small" data-action="add-tx">Add Transaction</button>`);
+  const W = 560, H = 230, P = { l: 14, r: 14, t: 26, b: 30 }, iw = W - P.l - P.r, ih = H - P.t - P.b, base = P.t + ih;
+  const yPos = v => P.t + ih - v / max * ih;
+  const uid = "tg" + Math.random().toString(36).slice(2, 8);
+  let svg = `<svg class="trend-svg" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:280px" role="img" aria-label="Monthly spending trend">`;
+  svg += `<defs><linearGradient id="${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.accent}" stop-opacity=".22"/><stop offset="1" stop-color="${p.accent}" stop-opacity="0"/></linearGradient></defs>`;
+  svg += `<text x="${P.l}" y="14" font-size="13">Peak ${esc(fmt(max).replace(/\.00$/, ""))}</text>`;
+  svg += `<line class="grid" x1="${P.l}" y1="${base}" x2="${W - P.r}" y2="${base}" stroke-width="1"/>`;
+  MONTHS.forEach((m, i) => { svg += `<text x="${(P.l + 8 + (iw - 16) * i / 11).toFixed(1)}" y="${H - 8}" font-size="13" text-anchor="middle">${m}</text>`; });
+  const line = (arr, color, label, area) => {
+    const pts = arr.map((v, i) => [P.l + 8 + (iw - 16) * i / 11, yPos(v)]);
+    const d = smoothPath(pts, P.t, base);
+    if (area) svg += `<path class="area" d="${d} L${pts[pts.length - 1][0].toFixed(1)} ${base} L${pts[0][0].toFixed(1)} ${base} Z" fill="url(#${uid})"/>`;
+    svg += `<path class="ln" pathLength="1" d="${d}" fill="none" stroke="${color}" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const mi = arr.indexOf(Math.max(...arr));
+    pts.forEach((pt, i) => {
+      svg += `<circle cx="${pt[0].toFixed(1)}" cy="${pt[1].toFixed(1)}" r="${i === mi && arr[mi] > 0 ? 4 : 9}" fill="${i === mi && arr[mi] > 0 ? color : "transparent"}"${i === mi && arr[mi] > 0 ? ` stroke="${p.bg2}" stroke-width="2"` : ""}><title>${label} — ${MONTHS[i]}: ${fmt(arr[i])}</title></circle>`;
+    });
   };
-  if (view === "total") line(data.map(d => d.total), p.accent, "Spending");
-  else { line(data.map(d => d.Needs), p.accent, "Needs"); line(data.map(d => d.Wants), p.orange, "Wants"); line(data.map(d => d.Savings), p.green, "Savings"); }
+  const c = p.d;
+  if (view === "total") line(data.map(d => d.total), p.accent, "Spending", true);
+  else { line(data.map(d => d.Needs), c[0], "Needs"); line(data.map(d => d.Wants), c[3], "Wants"); line(data.map(d => d.Savings), c[2], "Savings"); }
   svg += "</svg>";
-  if (view !== "total") svg += `<div class="legend"><span><i style="background:${p.accent}"></i>Needs</span><span><i style="background:${p.orange}"></i>Wants</span><span><i style="background:${p.green}"></i>Savings</span></div>`;
+  if (view !== "total") svg += `<div class="legend"><span><i style="background:${c[0]}"></i>Needs</span><span><i style="background:${c[3]}"></i>Wants</span><span><i style="background:${c[2]}"></i>Savings</span></div>`;
   return svg;
 }
 
@@ -859,33 +920,48 @@ screens.dashboard = function (el) {
   const scope = (f.month ? MONTHS_LONG[+f.month.slice(5) - 1] + " " + Y : "All time") + (f.cat ? " · " + f.cat : "");
   const bals = accountBalances(state.accounts, all, state.categories); // balances always use every transaction
   const sc = spendingByCategory(filt, state.categories, null);
-  const total = sc.reduce((a, s) => a + s.cents, 0);
+  const total = sc.reduce((a, s) => a + s.cents, 0), top = sc.length ? sc[0].cents : 0;
   const recent = filt.slice().sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount).slice(0, 5);
+  // Hero: what's left to spend this calendar month (budget if set, otherwise this month's income)
+  const mk = ymKey(CUR_MONTH), mName = MONTHS_LONG[CUR_MONTH - 1], mb = state.budgets[mk] || {};
+  const tBud = state.categories.filter(c => c.type !== "Income").reduce((a, c) => a + (mb[c.name] || 0), 0);
+  const mk_ = kpis(all, state.categories, mk);
+  const base = tBud > 0 ? tBud : mk_.income, left = base - mk_.expenses, over = base > 0 && left < 0;
+  const pct = base > 0 ? Math.min(mk_.expenses / base * 100, 100) : 0;
+  const hero = base > 0
+    ? `<div class="hero"><div class="label">${over ? "Over budget" : "Left to spend"} · ${esc(mName)}</div><div class="value">${money(Math.abs(left))}</div>
+        <div class="hero-bar" role="progressbar" aria-label="Spent this month" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><div class="${over ? "over" : ""}" style="width:${pct}%"></div></div>
+        <div class="meta"><span>Spent ${fmt(mk_.expenses)}</span><span>of ${fmt(base)} ${tBud > 0 ? "budget" : "income"}</span></div></div>`
+    : `<div class="hero"><div class="label">${mk_.expenses > 0 ? "Spent" : "Left to spend"} · ${esc(mName)}</div><div class="value">${money(mk_.expenses)}</div>
+        <div class="hero-bar" aria-hidden="true"><div style="width:0"></div></div>
+        <div class="meta"><span>Set a monthly budget to see what's left.</span></div><button type="button" class="btn small" data-go="budget">Set Budget</button></div>`;
   el.innerHTML = `${sampleBanner()}
-  <div class="hero"><div class="label">Net · ${esc(scope)}</div><div class="value">${fmtSigned(k.net)}</div>
-    <div class="meta"><span>Savings rate ${k.income > 0 ? (k.savingsRate * 100).toFixed(1) + "%" : "—"}</span><span>${filt.length} transaction${filt.length === 1 ? "" : "s"}</span></div></div>
-  <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-    <div class="kpi"><div class="label"><i style="background:var(--indigo)"></i>Total Income</div><div class="value">${fmt(k.income)}</div></div>
-    <div class="kpi"><div class="label"><i style="background:var(--accent)"></i>Total Expenses</div><div class="value">${fmt(k.expenses)}</div></div>
-  </div>
-  ${filterControls(false)}
+  <div class="home-top">${hero}
+  <div class="card"><div class="card-h"><h2>Overview</h2><span class="muted">${esc(scope)}</span></div>
+    ${filterControls(false, true)}
+    <div class="stats">
+      <div><span class="muted">Income</span><span class="amt">${money(k.income)}</span></div>
+      <div><span class="muted">Spending</span><span class="amt">${money(k.expenses)}</span></div>
+      <div><span class="muted">Net</span><span class="amt ${negCls(k.net)}">${money(k.net, true)}</span></div></div>
+    <p class="muted mt">Savings rate ${k.income > 0 ? (k.savingsRate * 100).toFixed(1) + "%" : "—"} · ${filt.length} transaction${filt.length === 1 ? "" : "s"}</p></div></div>
   <div class="grid2">
-    <div class="card"><h2>Income vs Expenses — ${Y}</h2><div class="chart-box"><canvas id="chMonthly" aria-label="Income versus expenses by month" role="img"></canvas></div></div>
-    <div><div class="group-label" style="margin-top:0">Account Balances</div><div class="list">${bals.length ? bals.map(b =>
-      `<div class="row"><span class="grow t">${esc(b.name)}</span><span class="amt ${negCls(b.balance)}">${fmtSigned(b.balance)}</span></div>`).join("") :
+    <div class="card"><h2>Income vs Spending · ${Y}</h2><div class="chart-box"><canvas id="chMonthly" aria-label="Income versus spending by month" role="img"></canvas></div></div>
+    <div><div class="group-label" style="margin-top:0">Accounts</div><div class="list">${bals.length ? bals.map(b =>
+      `<div class="row has-ico"><span class="ico">${ic(/credit/i.test(b.name) ? "card" : /sav/i.test(b.name) ? "banknote" : "wallet")}</span><span class="grow t">${esc(b.name)}</span><span class="amt ${negCls(b.balance)}">${fmtSigned(b.balance)}</span></div>`).join("") :
       `<div class="row"><span class="muted">No accounts yet — add one in Settings.</span></div>`}</div>
-    <div class="group-label">Recent Transactions</div><div class="list">${recent.length ? recent.map(txRow).join("") + `<button type="button" class="row" data-go="activity"><span class="grow" style="color:var(--accent)">See All</span>${ic("chevR", 'class="chev"')}</button>` :
-      emptyState("tray", "No transactions", "Tap + to add your first one.", `<button type="button" class="btn small" data-action="add-tx">Add Transaction</button>`)}</div></div>
+    <div class="group-label">Recent Transactions</div><div class="list">${recent.length ? recent.map(txRow).join("") + `<button type="button" class="row" data-go="activity"><span class="grow" style="color:var(--accent);font-weight:500">See All</span>${ic("chevR", 'class="chev"')}</button>` :
+      emptyState("tray", "No transactions yet", "Add your first one to get started.", `<button type="button" class="btn small" data-action="add-tx">Add Transaction</button>`)}</div></div>
   </div>
-  <div class="card"><h2>Spending by Category</h2>${sc.length ? `<div class="scroll-x narrow"><table><thead><tr><th>Category</th><th>Type</th><th class="num">Spent</th><th class="num">% of Total</th></tr></thead><tbody>
-    ${sc.map(s => `<tr><td>${esc(s.name)}</td><td><span class="chip ${typeCls(s.type)}">${esc(s.type || "—")}</span></td><td class="num">${fmt(s.cents)}</td><td class="num">${total > 0 ? (s.cents / total * 100).toFixed(1) + "%" : "—"}</td></tr>`).join("")}
-    <tr class="totals-row"><td>Total</td><td></td><td class="num">${fmt(total)}</td><td class="num">100.0%</td></tr></tbody></table></div>` : emptyState("chartpie", "Nothing spent", "Spending by category shows up once you add expenses.")}</div>
-  <div class="card"><div class="card-h"><h2>Monthly Spending Trend — ${Y}</h2>${segmented([["total", "Total"], ["types", "By Type"]], ui.trendView, "trend", "Trend view")}</div><div id="trendChart"></div></div>`;
+  <div class="group-label">Spending by Category</div>${sc.length ? `<div class="list">${sc.map(s => `<div class="cat-row"><div class="top"><span class="n">${esc(s.name)} <span class="muted" style="font-size:13px;font-weight:400">· ${esc(s.type || "—")}</span></span><span class="amt">${fmt(s.cents)}</span><span class="p">${total > 0 ? (s.cents / total * 100).toFixed(1) + "%" : "—"}</span></div>
+      <div class="pbar"><div style="width:${top > 0 ? s.cents / top * 100 : 0}%"></div></div></div>`).join("")}
+    <div class="cat-row total"><span class="grow">Total</span><span class="amt">${fmt(total)}</span></div></div>`
+    : `<div class="card">${emptyState("chartpie", "Nothing spent", "Spending by category shows up once you add expenses.")}</div>`}
+  <div class="card"><div class="card-h"><h2>Monthly Spending · ${Y}</h2>${segmented([["total", "Total"], ["types", "By Type"]], ui.trendView, "trend", "Trend view")}</div><div id="trendChart"></div></div>`;
   const bm = byMonth(filt, state.categories), p = pal();
   drawChart("chMonthly", { type: "bar", data: { labels: MONTHS, datasets: [
-    { label: "Income", data: bm.map(m => m.income / 100), backgroundColor: p.indigo, borderRadius: 6, maxBarThickness: 18 },
-    { label: "Expenses", data: bm.map(m => m.expenses / 100), backgroundColor: p.accent, borderRadius: 6, maxBarThickness: 18 }] },
-    options: { plugins: { legend: { position: "bottom" } }, scales: { y: moneyAxis, x: { grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 6 } } } } });
+    { label: "Income", data: bm.map(m => m.income / 100), backgroundColor: vGrad(p.accent, 1, .55), borderRadius: 8, maxBarThickness: 14, categoryPercentage: .7, barPercentage: .9 },
+    { label: "Spending", data: bm.map(m => m.expenses / 100), backgroundColor: vGrad(p.accent, .32, .16), borderRadius: 8, maxBarThickness: 14, categoryPercentage: .7, barPercentage: .9 }] },
+    options: { plugins: { legend: { position: "bottom" } }, scales: { y: moneyAxis, x: catAxis } } });
   const trend = monthlyTrend(filt);
   const tc = el.querySelector("#trendChart");
   tc.innerHTML = trendSVG(trend, ui.trendView);
@@ -920,7 +996,7 @@ function openTxSheet(tx = null) {
   openSheet({
     title: editing ? "Edit Transaction" : "New Transaction",
     body: `<form id="txForm" class="stack" novalidate>
-      <div class="field"><label for="tAmt">Amount ($)</label><input id="tAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${esc(centsInput(t.amount))}" style="font-size:28px;font-weight:700;min-height:56px" data-autofocus></div>
+      <div class="field amount-field"><label for="tAmt">Amount ($)</label><input id="tAmt" class="amount-input" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${esc(centsInput(t.amount))}" data-autofocus></div>
       <div class="field"><label for="tDesc">Description</label><input id="tDesc" maxlength="140" placeholder="e.g. Weekly groceries" value="${esc(t.description)}"></div>
       <div class="field"><label for="tCat">Category</label><select id="tCat">${catOptions(t.category)}</select></div>
       <div class="form-grid" style="grid-template-columns:1fr 1fr">
@@ -963,7 +1039,6 @@ screens.budget = function (el) {
   const tBud = cats.reduce((a, c) => a + (b[c.name] || 0), 0);
   const k = kpis(state.transactions, state.categories, mk);
   const left = tBud - k.expenses;
-  const pctAll = tBud > 0 ? Math.min(k.expenses / tBud * 100, 100) : 0;
   const rowsFor = type => cats.map((c, i) => [c, state.categories.indexOf(c)]).filter(([c]) => c.type === type).map(([c, ci]) => {
     const budget = b[c.name] || 0, actual = actualOf(c.name), diff = budget - actual;
     const pct = budget > 0 ? Math.min(actual / budget * 100, 100) : (actual > 0 ? 100 : 0);
@@ -974,13 +1049,13 @@ screens.budget = function (el) {
   }).join("");
   el.innerHTML = `<div class="seg-wrap">${segmented([["budget", "Monthly"], ["annual", "Annual"]], "budget", "go", "Budget view")}</div>
   ${monthsBar(mi, "bm")}
-  <div class="card"><div class="card-h"><h2>${MONTHS_LONG[mi - 1]} ${Y}</h2><span class="chip ${left < 0 ? "None" : "Savings"}">${tBud > 0 ? (left < 0 ? "Over budget" : "On track") : "Set budgets below"}</span></div>
-    <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
-      <div><div class="muted">Budgeted</div><div class="amt" style="font-size:20px">${fmt(tBud)}</div></div>
-      <div><div class="muted">Spent</div><div class="amt" style="font-size:20px">${fmt(k.expenses)}</div></div>
-      <div><div class="muted">${tBud > 0 && left < 0 ? "Over" : "Remaining"}</div><div class="amt ${left < 0 ? "neg" : ""}" style="font-size:20px">${tBud > 0 ? fmt(Math.abs(left)) : "—"}</div></div></div>
-    <div class="pbar"><div class="${progressClass(k.expenses, tBud)}" style="width:${pctAll}%"></div></div>
-    <table class="mt"><tr><td>Income</td><td class="num">${fmt(k.income)}</td></tr><tr><td>Expenses</td><td class="num">${fmt(k.expenses)}</td></tr>
+  <div class="card"><div class="card-h"><h2>${MONTHS_LONG[mi - 1]} ${Y}</h2><span class="chip ${tBud > 0 ? (left < 0 ? "None" : "Savings") : "Wants"}">${tBud > 0 ? (left < 0 ? "Over budget" : "On track") : "Set budgets below"}</span></div>
+    <div class="ring-wrap">${ring(tBud > 0 ? k.expenses / tBud * 100 : 0, progressClass(k.expenses, tBud), tBud > 0 ? `${Math.round(k.expenses / tBud * 100)}%<small>spent</small>` : `—<small>no budget</small>`)}
+      <div class="ring-stats">
+        <div><span class="muted">Budgeted</span><span class="amt">${money(tBud)}</span></div>
+        <div><span class="muted">Spent</span><span class="amt">${money(k.expenses)}</span></div>
+        <div><span class="muted">${tBud > 0 && left < 0 ? "Over" : "Remaining"}</span><span class="amt ${left < 0 ? "neg" : ""}">${tBud > 0 ? money(Math.abs(left)) : "—"}</span></div></div></div>
+    <table class="kv mt"><tr><td class="muted">Income</td><td class="num">${fmt(k.income)}</td></tr><tr><td class="muted">Expenses</td><td class="num">${fmt(k.expenses)}</td></tr>
     <tr><td><b>Net</b></td><td class="num ${negCls(k.net)}"><b>${fmtSigned(k.net)}</b></td></tr></table></div>
   ${["Needs", "Wants", "Savings"].map(t => { const r = rowsFor(t); return r ? `<div class="group-label">${t}</div><div class="list">${r}</div>` : ""; }).join("")}
   ${cats.length ? "" : `<div class="card">${emptyState("chartpie", "No categories", "Add expense categories in Settings to start budgeting.")}</div>`}
@@ -998,7 +1073,7 @@ screens.budget = function (el) {
 function progressClass(actual, budget) {
   if (!budget) return actual > 0 ? "over" : "";
   const r = actual / budget;
-  if (r >= 1) return "over"; if (r >= 0.85) return "warn"; return "ok";
+  if (r > 1) return "over"; if (r >= 0.85) return "warn"; return "ok";
 }
 
 /* ---------- Annual totals ---------- */
@@ -1060,17 +1135,28 @@ function hubRow(id, sub) {
   const r = ROUTES[id];
   return `<button type="button" class="row has-ico" data-go="${id}"><span class="ico ${r.color || "c-blue"}">${ic(r.icon)}</span><span class="grow"><span class="t">${esc(r.label || r.title)}</span>${sub ? `<span class="s">${esc(sub)}</span>` : ""}</span>${ic("chevR", 'class="chev"')}</button>`;
 }
+const fundSaved = f => state.transactions.filter(t => t.category === "Sinking Funds" && t.description.toLowerCase().includes(f.name.toLowerCase())).reduce((a, t) => a + t.amount, 0);
 screens.plan = function (el) {
   const mk = ymKey(CUR_MONTH), paid = state.billsPaid[mk] || {};
   const nPaid = state.bills.filter(b => paid[b.name]).length;
   const recTotal = state.recurring.reduce((a, r) => a + monthlyEquivalent(r.amount, r.frequency), 0);
   const debtTotal = state.debts.reduce((a, d) => a + d.balance, 0);
   const nsCount = Object.keys(state.nospend).filter(k => k.startsWith(mk) && state.nospend[k]).length;
-  el.innerHTML = `<p class="subtitle">Bills, recurring costs, goals and debt.</p><div class="list">
+  const goal = state.sinkingFunds.reduce((a, f) => a + f.goal, 0), saved = state.sinkingFunds.reduce((a, f) => a + Math.min(fundSaved(f), f.goal || Infinity), 0);
+  const sPct = goal > 0 ? saved / goal * 100 : 0;
+  const months = state.debts.map(d => debtMonths(d.balance, d.apr, d.payment));
+  const debtFree = !state.debts.length ? "Plan your payoff" : months.some(m => m == null) ? "A payment is too low" : "Debt-free " + debtPayoffDate(Math.max(...months));
+  el.innerHTML = `<p class="subtitle">Savings goals, debt payoff and the bills that keep it all on track.</p>
+  <div class="goal-cards">
+    <button type="button" class="goal" data-go="sinking">${ring(sPct, "good", `${Math.round(sPct)}%`, "sm")}<div style="min-width:0;max-width:100%"><div class="label">Savings</div><div class="value">${money(saved)}</div><div class="s">${state.sinkingFunds.length ? "of " + fmt(goal) + " goal" : "Save for planned expenses"}</div></div></button>
+    <button type="button" class="goal" data-go="debt"><span class="ico" style="width:64px;height:64px;border-radius:32px">${ic("trendDown", 'style="width:26px;height:26px"')}</span><div style="min-width:0;max-width:100%"><div class="label">Debt</div><div class="value">${money(debtTotal)}</div><div class="s">${esc(debtFree)}</div></div></button>
+  </div>
+  <div class="group-label">Goals</div><div class="list">
+    ${hubRow("sinking", state.sinkingFunds.length ? state.sinkingFunds.length + " fund" + (state.sinkingFunds.length === 1 ? "" : "s") : "Save for planned expenses")}
+    ${hubRow("debt", state.debts.length ? fmt(debtTotal) + " total balance" : "Plan your payoff")}</div>
+  <div class="group-label">Bills & Spending</div><div class="list">
     ${hubRow("bills", state.bills.length ? `${nPaid} of ${state.bills.length} paid in ${MONTHS_LONG[CUR_MONTH - 1]}` : "Track due dates")}
     ${hubRow("recurring", state.recurring.length ? fmt(recTotal) + " / month" : "Subscriptions and repeating costs")}
-    ${hubRow("sinking", state.sinkingFunds.length ? state.sinkingFunds.length + " fund" + (state.sinkingFunds.length === 1 ? "" : "s") : "Save for planned expenses")}
-    ${hubRow("debt", state.debts.length ? fmt(debtTotal) + " total balance" : "Plan your payoff")}
     ${hubRow("nospend", nsCount + " no-spend day" + (nsCount === 1 ? "" : "s") + " this month")}</div>`;
 };
 
@@ -1111,8 +1197,8 @@ screens.rule = function (el) {
     ${data.map(([lbl, key, val]) => { const target = Math.round(k.income * targets[key] / 100), diff = val - target;
       return `<tr><td><span class="chip ${lbl}">${lbl}</span></td><td class="num">${fmt(val)}</td><td class="num">${k.income > 0 ? (val / k.income * 100).toFixed(1) + "%" : "—"}</td><td class="num">${fmt(target)}</td><td class="num ${negCls(diff)}">${fmtSigned(diff)}</td></tr>`; }).join("")}
     </tbody></table></div></div></div>`;
-  drawChart("chDonut", { type: "doughnut", data: { labels: data.map(d => d[0]), datasets: [{ data: data.map(d => d[2] / 100), backgroundColor: [p.accent, p.orange, p.green], borderWidth: 3, borderColor: p.bg2, hoverOffset: 6 }] },
-    options: { cutout: "68%", plugins: { legend: { position: "bottom" } } } });
+  drawChart("chDonut", { type: "doughnut", data: { labels: data.map(d => d[0]), datasets: [{ data: data.map(d => d[2] / 100), backgroundColor: [p.d[0], p.d[3], p.d[2]], borderWidth: 0, borderRadius: 4, spacing: 2, hoverOffset: 4 }] },
+    options: { cutout: "74%", plugins: { legend: { position: "bottom" } } } });
   $$("[data-t]", el).forEach(inp => inp.addEventListener("change", () => { const v = parseFloat(inp.value); state.budget503020[inp.dataset.t] = isFinite(v) && v >= 0 ? v : 0; commit(); }));
 };
 
@@ -1124,23 +1210,26 @@ screens.dist = function (el) {
   el.innerHTML = sc.length ? `<div class="grid2">
     <div class="card"><h2>Share of Total Spending</h2><div class="chart-box donut"><canvas id="chPie" role="img" aria-label="Spending share by category"></canvas></div></div>
     <div><div class="group-label" style="margin-top:0">Distribution</div><div class="list">${sc.map((s, i) =>
-      `<div class="row"><i style="width:10px;height:10px;border-radius:5px;background:${cols[i % cols.length]};flex-shrink:0"></i><span class="grow"><span class="t">${esc(s.name)}</span><span class="s">${esc(s.type || "")}</span></span>
+      `<div class="row"><i style="width:8px;height:8px;border-radius:4px;background:${cols[i % cols.length]};flex-shrink:0"></i><span class="grow"><span class="t">${esc(s.name)}</span><span class="s">${esc(s.type || "")}</span></span>
        <span class="grow" style="flex:0 0 auto;text-align:right"><span class="amt">${fmt(s.cents)}</span><span class="s">${total > 0 ? (s.cents / total * 100).toFixed(1) + "%" : "—"}</span></span></div>`).join("")}
       <div class="row"><b class="grow">Total</b><b class="amt">${fmt(total)}</b></div></div></div></div>`
     : `<div class="card">${emptyState("chartpie", "Nothing to show yet", "Add expenses to see how your spending is distributed.")}</div>`;
-  if (sc.length) drawChart("chPie", { type: "doughnut", data: { labels: sc.map(s => s.name), datasets: [{ data: sc.map(s => s.cents / 100), backgroundColor: sc.map((_, i) => cols[i % cols.length]), borderWidth: 2, borderColor: p.bg2 }] },
-    options: { cutout: "55%", plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => " " + c.label + ": " + fmt(Math.round(c.parsed * 100)) } } } } });
+  if (sc.length) drawChart("chPie", { type: "doughnut", data: { labels: sc.map(s => s.name), datasets: [{ data: sc.map(s => s.cents / 100), backgroundColor: sc.map((_, i) => cols[i % cols.length]), borderWidth: 0, borderRadius: 3, spacing: 1.5 }] },
+    options: { cutout: "70%", plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => " " + c.label + ": " + fmt(Math.round(c.parsed * 100)) } } } } });
 };
 
 /* ---------- Sinking funds ---------- */
 screens.sinking = function (el) {
   const funds = state.sinkingFunds;
-  el.innerHTML = `<p class="subtitle">Saved amounts come from “Sinking Funds” transactions whose description includes the fund name.</p>
+  const totGoal = funds.reduce((a, f) => a + f.goal, 0), totSaved = funds.reduce((a, f) => a + Math.min(fundSaved(f), f.goal || Infinity), 0);
+  el.innerHTML = `${funds.length ? `<div class="hero plain"><div class="label">Saved toward goals</div><div class="value">${money(totSaved)}</div>
+    <div class="hero-bar"><div style="width:${totGoal > 0 ? Math.min(totSaved / totGoal * 100, 100) : 0}%"></div></div><div class="meta"><span>${funds.length} fund${funds.length === 1 ? "" : "s"}</span><span>of ${fmt(totGoal)}</span></div></div>` : ""}
+  <p class="subtitle" style="margin-top:0">Saved amounts come from “Sinking Funds” transactions whose description includes the fund name.</p>
   ${funds.length ? `<div class="list">${funds.map((f, i) => {
-    const saved = state.transactions.filter(t => t.category === "Sinking Funds" && t.description.toLowerCase().includes(f.name.toLowerCase())).reduce((a, t) => a + t.amount, 0);
+    const saved = fundSaved(f);
     const rem = Math.max(f.goal - saved, 0), pct = f.goal > 0 ? Math.min(saved / f.goal * 100, 100) : 0;
     return `<div class="brow"><div class="top"><div class="name"><span class="n"><b>${esc(f.name)}</b></span></div><button type="button" class="iconbtn del" data-del="${i}" aria-label="Delete ${esc(f.name)}">${ic("trash")}</button></div>
-      <div class="pbar"><div class="${pct >= 100 ? "ok" : ""}" style="width:${pct}%"></div></div>
+      <div class="pbar"><div class="${pct >= 100 ? "good" : ""}" style="width:${pct}%"></div></div>
       <div class="meta"><span>${fmt(saved)} of ${fmt(f.goal)}</span><span>${fmt(rem)} to go</span></div>
       <div class="top mt"><span class="grow muted">Monthly contribution</span><label class="sr-only" for="sf${i}">Monthly contribution for ${esc(f.name)}</label><input id="sf${i}" class="inline" type="number" inputmode="decimal" step="0.01" min="0" data-si="${i}" value="${esc(centsInput(f.monthly))}" placeholder="0.00"></div></div>`;
   }).join("")}</div>` : `<div class="card">${emptyState("banknote", "No funds yet", "Create a fund for a planned expense like a vacation or car repairs.")}</div>`}
@@ -1165,8 +1254,9 @@ screens.sinking = function (el) {
 screens.debt = function (el) {
   const debts = state.debts;
   const total = debts.reduce((a, d) => a + d.balance, 0);
-  el.innerHTML = `${debts.length ? `<div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="kpi"><div class="label">Total Balance</div><div class="value">${fmt(total)}</div></div>
-    <div class="kpi"><div class="label">Monthly Payments</div><div class="value">${fmt(debts.reduce((a, d) => a + d.payment, 0))}</div></div></div>
+  const dm = debts.map(d => debtMonths(d.balance, d.apr, d.payment));
+  el.innerHTML = `${debts.length ? `<div class="hero plain"><div class="label">Total debt</div><div class="value">${money(total)}</div>
+    <div class="meta"><span>${fmt(debts.reduce((a, d) => a + d.payment, 0))} / month</span><span>${dm.some(m => m == null) ? "A payment is too low" : "Debt-free " + esc(debtPayoffDate(Math.max(...dm)))}</span></div></div>
     <div class="list">${debts.map((d, i) => {
       const n = debtMonths(d.balance, d.apr, d.payment), ti = debtTotalInterest(d.balance, d.apr, d.payment), low = n == null;
       return `<div class="brow"><div class="top"><div class="name"><span class="n"><b>${esc(d.name)}</b></span></div><span class="amt">${fmt(d.balance)}</span><button type="button" class="iconbtn del" data-del="${i}" aria-label="Delete ${esc(d.name)}">${ic("trash")}</button></div>
@@ -1204,7 +1294,7 @@ screens.networth = function (el) {
   const liabSum = i => NW_LIABS.reduce((a, r) => a + (state.netWorth[r][i] || 0), 0);
   const nets = MONTHS.map((_, i) => assetSum(i) - liabSum(i));
   const lastIdx = MONTHS.map((_, i) => i).filter(i => assetSum(i) || liabSum(i)).pop();
-  let html = `<div class="hero"><div class="label">Latest Net Worth${lastIdx != null ? " · " + MONTHS_LONG[lastIdx] : ""}</div><div class="value">${lastIdx != null ? fmtSigned(nets[lastIdx]) : "—"}</div><div class="meta"><span>Enter month-end balances below</span></div></div>
+  let html = `<div class="hero plain"><div class="label">Latest Net Worth${lastIdx != null ? " · " + MONTHS_LONG[lastIdx] : ""}</div><div class="value">${lastIdx != null ? fmtSigned(nets[lastIdx]) : "—"}</div><div class="meta"><span>Enter month-end balances below</span></div></div>
   <div class="card"><h2>${Y} Monthly Net Worth</h2><div class="scroll-x"><table><thead><tr><th>Line</th>`;
   html += MONTHS.map(m => '<th class="num">' + m + "</th>").join("") + "</tr></thead><tbody>";
   html += '<tr><td colspan="13" style="font-weight:700">Assets</td></tr>';
@@ -1216,8 +1306,8 @@ screens.networth = function (el) {
   el.innerHTML = html;
   $$("[data-nw]", el).forEach(inp => inp.addEventListener("change", () => { const v = parseMoney(inp.value); state.netWorth[inp.dataset.nw][+inp.dataset.mi] = isFinite(v) ? toCents(v) : 0; commit(); }));
   const p = pal();
-  drawChart("chNW", { type: "line", data: { labels: MONTHS, datasets: [{ label: "Net Worth", data: nets.map(v => v / 100), borderColor: p.accent, backgroundColor: "rgba(0,122,255,.12)", fill: true, tension: .35, pointBackgroundColor: p.accent, pointRadius: 3 }] },
-    options: { plugins: { legend: { display: false } }, scales: { y: moneyAxis, x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 6 } } } } });
+  drawChart("chNW", { type: "line", data: { labels: MONTHS, datasets: [{ label: "Net Worth", data: nets.map(v => v / 100), borderColor: p.accent, borderWidth: 2, backgroundColor: vGrad(p.accent, .22, 0), fill: true, tension: .4, pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: p.accent }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: moneyAxis, x: catAxis } } });
 };
 
 /* ---------- Investment forecast ---------- */
@@ -1225,7 +1315,7 @@ screens.forecast = function (el) {
   const cfg = state.forecastCfg || { start: 1000000, monthly: 50000, ret: 5 };
   const rows = forecastRows(cfg.start, cfg.monthly, cfg.ret, 30);
   const last = rows[rows.length - 1];
-  el.innerHTML = `<div class="hero"><div class="label">In 30 years</div><div class="value">${fmt(last ? last.balance : 0)}</div><div class="meta"><span>${fmt(cfg.monthly)}/mo at ${esc(cfg.ret)}%</span><span>Start ${fmt(cfg.start)}</span></div></div>
+  el.innerHTML = `<div class="hero plain"><div class="label">In 30 years</div><div class="value">${money(last ? last.balance : 0)}</div><div class="meta"><span>${fmt(cfg.monthly)}/mo at ${esc(cfg.ret)}%</span><span>Start ${fmt(cfg.start)}</span></div></div>
   <div class="card"><h2>Assumptions</h2><div class="flexrow">
     <div class="field"><label for="fStart">Starting amount ($)</label><input id="fStart" type="number" inputmode="decimal" step="0.01" min="0" value="${esc((cfg.start / 100).toFixed(2))}"></div>
     <div class="field"><label for="fMonthly">Monthly contribution ($)</label><input id="fMonthly" type="number" inputmode="decimal" step="0.01" min="0" value="${esc((cfg.monthly / 100).toFixed(2))}"></div>
@@ -1236,8 +1326,8 @@ screens.forecast = function (el) {
   <div class="card"><h2>Projection Table</h2><div style="max-height:320px;overflow-y:auto"><table><thead><tr><th class="num">Year</th><th class="num">Balance</th></tr></thead><tbody>
     ${rows.map(r => `<tr><td class="num">${r.year}</td><td class="num">${fmt(r.balance)}</td></tr>`).join("")}</tbody></table></div></div></div>`;
   const p = pal();
-  drawChart("chFV", { type: "line", data: { labels: rows.map(r => "Yr " + r.year), datasets: [{ label: "Balance", data: rows.map(r => r.balance / 100), borderColor: p.green, backgroundColor: "rgba(52,199,89,.14)", fill: true, pointRadius: 0, tension: .25 }] },
-    options: { plugins: { legend: { display: false } }, scales: { y: moneyAxis, x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } } } } });
+  drawChart("chFV", { type: "line", data: { labels: rows.map(r => "Yr " + r.year), datasets: [{ label: "Balance", data: rows.map(r => r.balance / 100), borderColor: p.accent, borderWidth: 2, backgroundColor: vGrad(p.accent, .22, 0), fill: true, pointRadius: 0, pointHoverRadius: 4, tension: .35 }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: moneyAxis, x: Object.assign({}, catAxis, { ticks: { maxTicksLimit: 6, maxRotation: 0 } }) } } });
   el.querySelector("#fGo").addEventListener("click", () => {
     const s = parseMoney(el.querySelector("#fStart").value), m = parseMoney(el.querySelector("#fMonthly").value), r = parseFloat(el.querySelector("#fRet").value);
     state.forecastCfg = { start: isFinite(s) && s >= 0 ? toCents(s) : 0, monthly: isFinite(m) && m >= 0 ? toCents(m) : 0, ret: isFinite(r) && r >= 0 ? r : 0 };
@@ -1270,7 +1360,7 @@ screens.nospend = function (el) {
 screens.recurring = function (el) {
   const rec = state.recurring;
   const total = rec.reduce((a, r) => a + monthlyEquivalent(r.amount, r.frequency), 0);
-  el.innerHTML = `${rec.length ? `<div class="hero"><div class="label">Recurring per month</div><div class="value">${fmt(total)}</div><div class="meta"><span>${fmt(total * 12)} per year</span><span>${rec.length} item${rec.length === 1 ? "" : "s"}</span></div></div>
+  el.innerHTML = `${rec.length ? `<div class="hero plain"><div class="label">Recurring per month</div><div class="value">${money(total)}</div><div class="meta"><span>${fmt(total * 12)} per year</span><span>${rec.length} item${rec.length === 1 ? "" : "s"}</span></div></div>
     <div class="list">${rec.map((r, i) => `<div class="row"><span class="grow"><span class="t">${esc(r.name)}</span><span class="s">${esc(r.category)} · ${fmt(r.amount)} ${esc(r.frequency.toLowerCase())}</span></span>
       <span class="grow" style="flex:0 0 auto;text-align:right"><span class="amt">${fmt(monthlyEquivalent(r.amount, r.frequency))}</span><span class="s">per month</span></span>
       <button type="button" class="iconbtn del" data-del="${i}" aria-label="Delete ${esc(r.name)}">${ic("trash")}</button></div>`).join("")}</div>`
@@ -1871,7 +1961,7 @@ function applyTheme() {
   else document.documentElement.removeAttribute("data-theme");
   $$('meta[name="theme-color"]').forEach(m => {
     if (!m.dataset.orig) m.dataset.orig = m.getAttribute("content");
-    m.setAttribute("content", t === "light" ? "#F2F2F7" : t === "dark" ? "#000000" : m.dataset.orig);
+    m.setAttribute("content", t === "light" ? "#F7F6F3" : t === "dark" ? "#0B0B0F" : m.dataset.orig);
   });
 }
 function setTheme(t) { try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* ignore */ } applyTheme(); }
