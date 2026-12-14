@@ -48,16 +48,16 @@ design/                 icon generator (make_icons.py) + 1024px store icon
   - if using Cloudflare Pages: `https://<project>.pages.dev/**` and `https://*.<project>.pages.dev/**`
   - for local testing: `http://localhost:5173/**`
 
-  The app sends `redirectTo = location.origin + '/'` for confirmation and password-reset emails, so every origin you use must be listed.
+  The app sends `redirectTo = location.origin + '/'` for password-reset emails (and for confirmation emails, if you ever turn confirmation on), so every origin you use must be listed.
 
 **Authentication → Sign In / Providers → Email**
-- **Enable email provider**: on. **Confirm email**: **on** (the app shows a “Check your inbox” screen and a resend button).
+- **Enable email provider**: on. **Confirm email**: off. New accounts are signed in immediately. (The app still handles confirmation if you turn it on.)
 - **Secure password change**: optional (the app re-verifies the current password before changing it anyway).
 - **Minimum password length**: **8** (the app enforces 8 too). Optionally require letters + digits.
 - **Leaked password protection** (HaveIBeenPwned check): **on** if your plan includes it (Pro and above). The app shows a friendly “choose a stronger password” message when it triggers.
 
 **Authentication → Emails → SMTP Settings — strongly recommended**
-Supabase's built-in email sender is for testing only: it is heavily rate-limited and may only deliver to your own team's addresses. Before launch, set **custom SMTP** (e.g. Postmark, Resend, Amazon SES, Mailgun) with a sender like `Keel <no-reply@yourdomain>` and set up SPF/DKIM for the domain. Then customize **Email Templates** (Confirm signup, Reset password) with the app name.
+Supabase's built-in email sender is for testing only: it is heavily rate-limited and may only deliver to your own team's addresses. Before launch, set **custom SMTP** (e.g. Postmark, Resend, Amazon SES, Mailgun) with a sender like `Keel <no-reply@yourdomain>` and set up SPF/DKIM for the domain. Then customize **Email Templates** (Reset password; Confirm signup only if you turn confirmation on) with the app name.
 
 **Authentication → Rate Limits**: defaults are fine; raise “emails per hour” after configuring SMTP.
 
@@ -107,7 +107,7 @@ Security headers, `/` → `index.html`, `sw.js` no-cache and `assetlinks.json` a
 ## 6. How it works (for maintainers)
 
 - **Guest-first** — with no session the full app opens immediately in **guest mode**: the budget lives only in `localStorage` under `budgetApp.v2.guest`, nothing is synced, the sync pill and Cloud Sync row are hidden. Settings → Account → **Sign In or Create Account** opens the auth screens (with **Cancel** back to the app). On the first sign-in/sign-up from guest mode: if the guest budget has user data and the account's cloud budget is empty, it moves into the account and is pushed; if both have data, an alert asks whether to keep the account's budget or replace it with this device's. The guest cache is cleared once merged. If offline at sign-in, the merge runs as soon as the server is reachable (nothing is pushed before). Sign Out and Delete Account return to guest mode with an empty guest budget. Also runs guest-only when Supabase isn't configured.
-- **Auth** — email + password via Supabase: sign up (with confirmation email + resend), sign in, sign out, forgot password (`resetPasswordForEmail`, `redirectTo = origin + '/'`), the `PASSWORD_RECOVERY` event opens a “Set a New Password” screen (`updateUser`), change password in Settings (re-verifies the current one). Friendly messages for wrong password, unconfirmed email, existing account, weak/leaked password, rate limits, expired links and offline.
+- **Auth** — email + password via Supabase: sign up (signed in immediately while Confirm email is off; a confirmation + resend path exists for if it is turned on), sign in, sign out, forgot password (`resetPasswordForEmail`, `redirectTo = origin + '/'`), the `PASSWORD_RECOVERY` event opens a “Set a New Password” screen (`updateUser`), change password in Settings (re-verifies the current one). Friendly messages for wrong password, unconfirmed email, existing account, weak/leaked password, rate limits, expired links and offline.
 - **Sync** (signed in only) — local-first. Each user's budget is cached in `localStorage` under `budgetApp.v2.<user id>`. Every edit saves locally at once and upserts `public.budgets` ~1.5 s later. Last write wins on `updated_at`. Pulls on sign-in, on app focus / becoming visible, and every 3 minutes while visible (no realtime channel). Offline edits are kept and pushed on reconnect. Status pill: **Saved / Syncing / Offline** (or “Not synced” with automatic retry).
 - **Import** — on a device that has the old `budgetApp.v1` data, the app offers to import it (into the guest budget, or into the account when signed in; also available later in Settings).
 - **Delete account** — Settings → Delete Account → type `DELETE` → `rpc('delete_user')` → local data cleared → signed out → fresh, empty guest budget.
@@ -136,14 +136,14 @@ Verify with Google's Statement List tester or `adb shell pm get-app-links <packa
 
 **Both stores**
 - Privacy Policy URL: `https://YOUR-DOMAIN/privacy.html` · Support URL: `https://YOUR-DOMAIN/support.html` · Terms: `/terms.html`
-- The app works without an account (guest mode); still provide reviewers a **test account** (email + password, email already confirmed) with sample data.
+- The app works without an account (guest mode); still provide reviewers a **test account** (email + password) with sample data.
 - Data declarations: **Email address** and **Financial info (user-entered budget data)** — collected, linked to the account, used for app functionality only, **not** shared, **not** used for tracking or ads, encrypted in transit, user can delete in-app.
-- Account deletion: in-app (More → Settings → Delete Account). Google Play also asks for a **web URL** for deletion requests — use `https://YOUR-DOMAIN/support.html` (explains in-app deletion and email requests to gwynnllc@proton.me).
+- Account deletion: in-app (More → Settings → Delete Account). Google Play also asks for a **web URL** for deletion requests — use `https://YOUR-DOMAIN/support.html#delete-account` (explains in-app deletion and email requests to gwynnllc@proton.me).
 - Store icon: `design/app-store-icon-1024.png`.
 
-**Google Play** — Play Console → create app → upload the AAB → complete *App content* (privacy policy, data safety, ads = none, target audience 13+, content rating questionnaire, financial features: “budgeting/personal finance tool — no loans, no payments”) → internal testing → production.
+**Google Play** — Play Console → create app → upload the AAB → complete *App content* (privacy policy, data safety, ads = none, target audience 18+, content rating questionnaire, financial features: “budgeting/personal finance tool — no loans, no payments”) → internal testing → production.
 
-**Apple App Store** — needs a native wrapper (PWABuilder **iOS** package or Capacitor) built in Xcode with an Apple Developer account. Apple requires in-app account deletion (done) and reviews for “minimum functionality” (guideline 4.2) — emphasize offline support, sync and the full feature set in review notes. Sign in with Apple is **not** required because only email/password login is offered. Fill App Privacy labels as above. Note: email links (confirm / reset) open in Safari on iOS; after confirming, return to the app and sign in.
+**Apple App Store** — needs a native wrapper (PWABuilder **iOS** package or Capacitor) built in Xcode with an Apple Developer account. Apple requires in-app account deletion (done) and reviews for “minimum functionality” (guideline 4.2) — emphasize offline support, sync and the full feature set in review notes. Sign in with Apple is **not** required because only email/password login is offered. Fill App Privacy labels as above. Note: password-reset links open in Safari on iOS; after setting a new password, return to the app and sign in.
 
 ## 9. Maintenance
 

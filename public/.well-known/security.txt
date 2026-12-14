@@ -1,4 +1,4 @@
 # Security contact for Keel (operated by Gwynn LLC). See /security.html for our disclosure policy.
 Contact: mailto:gwynnllc@proton.me
-Expires: 2027-12-13T23:59:59.000Z
+Expires: 2027-12-13T23:59:00.000Z
 Preferred-Languages: en

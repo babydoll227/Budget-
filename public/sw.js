@@ -6,7 +6,7 @@
    - Never calls skipWaiting() by itself: the page asks (SKIP_WAITING) when the user taps
      "Update ready" or when the app is backgrounded / reopened. */
 const VERSION = "__BUILD_VERSION__";
-const CACHE = "keel-v2.3-" + VERSION;   // v2.3 = calm visual redesign (prefix bump forces a fresh cache)
+const CACHE = "keel-v2.4-" + VERSION;   // v2.4 = policy/support wording update (prefix bump forces a fresh cache)
 const PRECACHE = [
   "/", "/app.js", "/app.css", "/config.js", "/vendor/chart.umd.min.js", "/vendor/supabase.js",
   "/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-192.png",
