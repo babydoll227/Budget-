@@ -15,6 +15,7 @@
      8. Account: auth screens, password, sign out, delete account
      9. Service worker updates
     10. Boot
+    11. Keel Pro (paywall, status, insights, reports, app lock, themes)
    ===================================================================== */
 
 /* ================= 1. CONFIG & HELPERS ================= */
@@ -25,6 +26,7 @@ const OPERATOR = "Gwynn LLC";
 const IS_CONFIGURED = /^https:\/\/[^\s/]+$/i.test(String(CFG.SUPABASE_URL || "").replace(/\/+$/, "")) &&
   !/YOUR-PROJECT/i.test(CFG.SUPABASE_URL) && !!CFG.SUPABASE_ANON_KEY && !/^YOUR-/i.test(CFG.SUPABASE_ANON_KEY);
 const MIN_PASSWORD = 8;
+const APP_RELEASE = "2.1.0";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -424,7 +426,9 @@ function normalize(d) {
   s.categories = s.categories.filter(c => c && c.name != null).map(c => ({ name: str(c.name), type: ["Needs", "Wants", "Savings"].includes(c.type) ? c.type : "Needs" }));
   s.incomeCategories = s.incomeCategories.filter(c => c && c.name != null).map(c => ({ name: str(c.name) }));
   s.accounts = s.accounts.filter(a => a && a.name != null).map(a => ({ name: str(a.name), starting: Math.round(num(a.starting)) }));
-  s.recurring = s.recurring.filter(r => r && r.name != null).map(r => ({ name: str(r.name), category: str(r.category), amount: Math.round(num(r.amount)), frequency: ["Monthly", "Weekly", "Bi-Weekly", "Yearly"].includes(r.frequency) ? r.frequency : "Monthly" }));
+  s.recurring = s.recurring.filter(r => r && r.name != null).map(r => Object.assign({ name: str(r.name), category: str(r.category), amount: Math.round(num(r.amount)), frequency: ["Monthly", "Weekly", "Bi-Weekly", "Yearly"].includes(r.frequency) ? r.frequency : "Monthly" },
+    // Keel Pro: auto-add to Activity (fields only present when turned on, so untouched data compares equal to the defaults)
+    r.auto && /^\d{4}-\d{2}-\d{2}$/.test(str(r.next)) ? { auto: true, next: str(r.next), day: Math.min(Math.max(Math.round(num(r.day)) || +str(r.next).slice(8), 1), 31), account: str(r.account) } : {}));
   s.bills = s.bills.filter(b => b && b.name != null).map(b => ({ name: str(b.name), amount: Math.round(num(b.amount)), dueDay: Math.min(Math.max(Math.round(num(b.dueDay)) || 1, 1), 31) }));
   s.sinkingFunds = s.sinkingFunds.filter(f => f && f.name != null).map(f => ({ name: str(f.name), goal: Math.round(num(f.goal)), monthly: Math.round(num(f.monthly)) }));
   s.debts = s.debts.filter(x => x && x.name != null).map(x => ({ name: str(x.name), balance: Math.round(num(x.balance)), apr: num(x.apr), payment: Math.round(num(x.payment)) }));
@@ -432,6 +436,7 @@ function normalize(d) {
   Object.keys(s.netWorth).forEach(k => { if (!s.netWorth[k] || typeof s.netWorth[k] !== "object") s.netWorth[k] = {}; });
   if (s.forecastCfg && typeof s.forecastCfg === "object") s.forecastCfg = { start: Math.round(num(s.forecastCfg.start)), monthly: Math.round(num(s.forecastCfg.monthly)), ret: num(s.forecastCfg.ret) };
   else delete s.forecastCfg;
+  if ([3, 7, 14].includes(s.billReminderDays)) s.billReminderDays = +s.billReminderDays; else delete s.billReminderDays;
   s.hasSample = !!s.hasSample;
   return s;
 }
@@ -650,6 +655,8 @@ const ROUTES = {
   debt: { title: "Debt Payoff", tab: "plan", parent: "plan", icon: "card", color: "c-orange" },
   nospend: { title: "No-Spend Challenge", tab: "plan", parent: "plan", icon: "nosign", color: "c-teal" },
   more: { title: "More", tab: "more", icon: "ellipsis" },
+  insights: { title: "Insights", tab: "more", parent: "more", icon: "bars", color: "c-indigo" },
+  reports: { title: "Reports", tab: "more", parent: "more", icon: "doc", color: "c-blue", label: "PDF Reports" },
   rule: { title: "50/30/20 Rule", tab: "more", parent: "more", icon: "target", color: "c-blue" },
   dist: { title: "Expense Distribution", tab: "more", parent: "more", icon: "chartpie", color: "c-purple" },
   networth: { title: "Net Worth", tab: "more", parent: "more", icon: "columns", color: "c-indigo" },
@@ -660,7 +667,7 @@ const TABS = [["dashboard", "house", "Home"], ["budget", "chartpie", "Budget"], 
 const SIDEBAR = [
   ["Overview", ["dashboard", "budget", "annual", "activity", "calendar"]],
   ["Planning", ["plan", "sinking", "debt", "bills", "recurring", "nospend"]],
-  ["Insights", ["rule", "dist", "networth", "forecast"]],
+  ["Insights", ["insights", "reports", "rule", "dist", "networth", "forecast"]],
   ["", ["settings"]]
 ];
 let route = "dashboard", lastRendered = null, appShown = false, navBuilt = false;
@@ -705,7 +712,7 @@ function updateTopbar() {
 function setActive() {
   const tab = ROUTES[route].tab;
   $$("#tabbar button").forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle("active", on); b.setAttribute("aria-current", on ? "page" : "false"); });
-  $$(".sb-item").forEach(b => b.classList.toggle("active", b.dataset.route === route));
+  $$(".sb-item").forEach(b => { b.classList.toggle("active", b.dataset.route === route); if (b.dataset.route === "insights" || b.dataset.route === "reports") b.hidden = !proVisible(); });
 }
 
 /* charts: Chart.js with the system palette, re-read on every render so dark mode is always right */
@@ -944,6 +951,7 @@ screens.dashboard = function (el) {
       <div><span class="muted">Spending</span><span class="amt">${money(k.expenses)}</span></div>
       <div><span class="muted">Net</span><span class="amt ${negCls(k.net)}">${money(k.net, true)}</span></div></div>
     <p class="muted mt">Savings rate ${k.income > 0 ? (k.savingsRate * 100).toFixed(1) + "%" : "—"} · ${filt.length} transaction${filt.length === 1 ? "" : "s"}</p></div></div>
+  ${upcomingBillsCard()}
   <div class="grid2">
     <div class="card"><h2>Income vs Spending · ${Y}</h2><div class="chart-box"><canvas id="chMonthly" aria-label="Income versus spending by month" role="img"></canvas></div></div>
     <div><div class="group-label" style="margin-top:0">Accounts</div><div class="list">${bals.length ? bals.map(b =>
@@ -968,6 +976,7 @@ screens.dashboard = function (el) {
   $$("[data-trend]", el).forEach(b => b.addEventListener("click", () => { ui.trendView = b.dataset.trend; setSegment(b.parentNode, ui.trendView, "trend"); tc.innerHTML = trendSVG(trend, ui.trendView); }));
   bindFilters(el);
   bindTxRows(el);
+  bindUpcoming(el);
 };
 
 /* ---------- Activity (transactions) ---------- */
@@ -1168,8 +1177,11 @@ screens.more = function (el) {
       <span class="grow"><span class="t">${esc(email)}</span><span class="s">Account, categories, backup & security</span></span>${ic("chevR", 'class="chev"')}</button>`
     : `<button type="button" class="row has-ico" data-go="settings"><span class="ico round c-gray" style="width:44px;height:44px">${ic("person")}</span>
       <span class="grow"><span class="t">Guest</span><span class="s">Saved on this device · Categories, backup & settings</span></span>${ic("chevR", 'class="chev"')}</button>`;
-  el.innerHTML = `<div class="list">${head}</div>
-    <div class="group-label">Insights</div><div class="list">${hubRow("rule", "Needs, wants and savings vs targets")}${hubRow("dist", "Where your money goes")}${hubRow("networth", "Assets minus liabilities")}${hubRow("forecast", "Project your investments")}</div>
+  const proLine = isPro() ? proStatusLine() : "";
+  const proGroup = isPro() ? `<div class="list"><button type="button" class="row has-ico" data-action="pro"><span class="ico pro-ico">${ic("sparkle")}</span><span class="grow"><span class="t">Keel Pro</span><span class="s">${esc(proLine || "Active")}</span></span><span class="pro-tag on">${Pro.info && Pro.info.status === "trialing" ? "Trial" : "Active"}</span>${ic("chevR", 'class="chev"')}</button></div>`
+    : canSell() ? `<div class="list"><button type="button" class="row has-ico pro-row" data-paywall=""><span class="ico pro-ico">${ic("sparkle")}</span><span class="grow"><span class="t">Keel Pro</span><span class="s">Insights, reports and more</span></span><span class="pro-tag">Try Free</span>${ic("chevR", 'class="chev"')}</button></div>` : "";
+  el.innerHTML = `<div class="list">${head}</div>${proGroup}
+    <div class="group-label">Insights</div><div class="list">${proVisible() ? proRow("insights", "Trends and forecast") + proRow("reports", "Monthly and yearly statements") : ""}${hubRow("rule", "Needs, wants and savings vs targets")}${hubRow("dist", "Where your money goes")}${hubRow("networth", "Assets minus liabilities")}${hubRow("forecast", "Project your investments")}</div>
     <div class="group-label">Help & Legal</div><div class="list">
       <a class="row has-ico" href="support.html"><span class="ico c-teal">${ic("help")}</span><span class="grow t">Help & Support</span>${ic("chevR", 'class="chev"')}</a>
       <a class="row has-ico" href="privacy.html"><span class="ico c-blue">${ic("lock")}</span><span class="grow t">Privacy Policy</span>${ic("chevR", 'class="chev"')}</a>
@@ -1233,7 +1245,7 @@ screens.sinking = function (el) {
       <div class="meta"><span>${fmt(saved)} of ${fmt(f.goal)}</span><span>${fmt(rem)} to go</span></div>
       <div class="top mt"><span class="grow muted">Monthly contribution</span><label class="sr-only" for="sf${i}">Monthly contribution for ${esc(f.name)}</label><input id="sf${i}" class="inline" type="number" inputmode="decimal" step="0.01" min="0" data-si="${i}" value="${esc(centsInput(f.monthly))}" placeholder="0.00"></div></div>`;
   }).join("")}</div>` : `<div class="card">${emptyState("banknote", "No funds yet", "Create a fund for a planned expense like a vacation or car repairs.")}</div>`}
-  <div class="group-label">Add Fund</div><div class="card"><div class="form-grid">
+  <div class="group-label">Add Fund</div>${!isPro() && proVisible() ? `<p class="group-foot" style="margin:-4px 6px 10px">${Math.min(funds.length, FREE_LIMITS.goals)} of ${FREE_LIMITS.goals} goals included with Keel${canSell() ? " · unlimited with Keel Pro" : ""}.</p>` : ""}<div class="card"><div class="form-grid">
     <div class="field"><label for="sinkName">Name</label><input id="sinkName" maxlength="60"></div>
     <div class="field"><label for="sinkGoal">Goal ($)</label><input id="sinkGoal" type="number" inputmode="decimal" step="0.01" min="0"></div>
     <div class="field"><label for="sinkMonthly">Monthly ($)</label><input id="sinkMonthly" type="number" inputmode="decimal" step="0.01" min="0"></div>
@@ -1245,6 +1257,7 @@ screens.sinking = function (el) {
   el.querySelector("#sinkAdd").addEventListener("click", () => {
     const n = el.querySelector("#sinkName").value.trim(), g = parseMoney(el.querySelector("#sinkGoal").value), m = parseMoney(el.querySelector("#sinkMonthly").value);
     if (!n) return toast("Please enter a fund name.");
+    if (!isPro() && funds.length >= FREE_LIMITS.goals && !needPro("goals", `You've reached the ${FREE_LIMITS.goals} savings goals included with Keel.`)) return;
     funds.push({ name: n, goal: isFinite(g) ? toCents(g) : 0, monthly: isFinite(m) ? toCents(m) : 0 });
     commit(); toast("Fund added.");
   });
@@ -1361,10 +1374,12 @@ screens.recurring = function (el) {
   const rec = state.recurring;
   const total = rec.reduce((a, r) => a + monthlyEquivalent(r.amount, r.frequency), 0);
   el.innerHTML = `${rec.length ? `<div class="hero plain"><div class="label">Recurring per month</div><div class="value">${money(total)}</div><div class="meta"><span>${fmt(total * 12)} per year</span><span>${rec.length} item${rec.length === 1 ? "" : "s"}</span></div></div>
-    <div class="list">${rec.map((r, i) => `<div class="row"><span class="grow"><span class="t">${esc(r.name)}</span><span class="s">${esc(r.category)} · ${fmt(r.amount)} ${esc(r.frequency.toLowerCase())}</span></span>
+    <div class="list">${rec.map((r, i) => `<div class="row-wrap rec"><div class="row" style="padding:0;min-height:0"><span class="grow"><span class="t">${esc(r.name)}</span><span class="s">${esc(r.category)} · ${fmt(r.amount)} ${esc(r.frequency.toLowerCase())}</span></span>
       <span class="grow" style="flex:0 0 auto;text-align:right"><span class="amt">${fmt(monthlyEquivalent(r.amount, r.frequency))}</span><span class="s">per month</span></span>
-      <button type="button" class="iconbtn del" data-del="${i}" aria-label="Delete ${esc(r.name)}">${ic("trash")}</button></div>`).join("")}</div>`
+      <button type="button" class="iconbtn del" data-del="${i}" aria-label="Delete ${esc(r.name)}">${ic("trash")}</button></div>
+      ${isPro() || r.auto ? `<div class="rec-auto"><span class="grow s">${r.auto ? (isPro() ? `Adds to Activity · next ${esc(fmtDate(Date.parse(r.next + "T12:00:00")))}${r.account ? " · " + esc(r.account) : ""}` : "Auto-add paused") : "Add to Activity automatically"}</span>${isPro() ? toggleSwitch(`data-auto="${i}"`, !!r.auto, "Auto-add " + r.name) : ""}</div>` : ""}</div>`).join("")}</div>`
     : `<div class="card">${emptyState("repeat", "Nothing recurring yet", "Add rent, subscriptions and other repeating costs to see their monthly total.")}</div>`}
+  ${rec.length ? proBanner("recurring", "Add these to Activity automatically", "Keel Pro records each one on its due date.") : ""}
   <div class="group-label">Add Recurring</div><div class="card"><div class="form-grid">
     <div class="field"><label for="rName">Name</label><input id="rName" maxlength="60"></div>
     <div class="field"><label for="rCat">Category</label><select id="rCat">${catOptions("", false)}</select></div>
@@ -1373,6 +1388,11 @@ screens.recurring = function (el) {
     <button type="button" class="btn" id="rAdd">Add</button></div></div>`;
   $$("[data-del]", el).forEach(b => b.addEventListener("click", async () => {
     if (await ask("This recurring item will be removed.", { title: "Delete Recurring Item?", ok: "Delete", destructive: true })) { rec.splice(+b.dataset.del, 1); commit(); }
+  }));
+  $$("[data-auto]", el).forEach(cb => cb.addEventListener("change", () => {
+    const r = rec[+cb.dataset.auto]; if (!r) return;
+    if (cb.checked) { cb.checked = false; if (needPro("recurring")) autoPostSheet(r); }
+    else { delete r.auto; delete r.next; delete r.day; delete r.account; commit(); toast("Auto-add turned off."); }
   }));
   el.querySelector("#rAdd").addEventListener("click", () => {
     const n = el.querySelector("#rName").value.trim(), a = parseMoney(el.querySelector("#rAmt").value);
@@ -1400,12 +1420,15 @@ screens.bills = function (el) {
       const key = ymKey(j + 1); const isPaid = !!(state.billsPaid[key] && state.billsPaid[key][b.name]);
       return `<td style="text-align:center"><input type="checkbox" class="rcheck" data-bp="${key}" data-bi="${i}" ${isPaid ? "checked" : ""} aria-label="${esc(b.name)} paid in ${MONTHS_LONG[j]}"></td>`; }).join("")}</tr>`).join("") ||
       '<tr><td colspan="15" class="muted">No bills yet.</td></tr>'}</tbody></table></div></div>`}
+  ${isPro() ? `<div class="group-label">Upcoming Bills on Home</div><div class="card" style="padding:12px">${segmented([["3", "3 days"], ["7", "7 days"], ["14", "14 days"]], String(state.billReminderDays || 7), "brd", "Show bills due within")}</div>
+    <p class="group-foot">Unpaid bills due within this window, and any that are overdue, appear on Home.</p>` : bills.length ? proBanner("bills", "See bills due soon on Home", "Keel Pro shows what's coming up so nothing slips.") : ""}
   <div class="group-label">Add Bill</div><div class="card"><div class="form-grid">
     <div class="field"><label for="bName">Name</label><input id="bName" maxlength="60"></div>
     <div class="field"><label for="bAmt">Amount ($)</label><input id="bAmt" type="number" inputmode="decimal" step="0.01" min="0"></div>
     <div class="field"><label for="bDay">Due day (1–31)</label><input id="bDay" type="number" inputmode="numeric" min="1" max="31"></div>
     <button type="button" class="btn" id="bAdd">Add Bill</button></div></div>`;
   $$("[data-bv]", el).forEach(b => b.addEventListener("click", () => { ui.billsView = b.dataset.bv; render(); }));
+  $$("[data-brd]", el).forEach(b => b.addEventListener("click", () => { state.billReminderDays = +b.dataset.brd; save(); setSegment(b.parentNode, b.dataset.brd, "brd"); }));
   $$("[data-blm]", el).forEach(b => b.addEventListener("click", () => { ui.billsMonth = +b.dataset.blm; render(); }));
   $$("[data-bpaid]", el).forEach(cb => cb.addEventListener("change", () => { const b = bills[+cb.dataset.bpaid]; if (!b) return; paidMap[b.name] = cb.checked; save(); setTimeout(render, 280); }));
   $$("[data-bp]", el).forEach(cb => cb.addEventListener("change", () => { const b = bills[+cb.dataset.bi]; if (!b) return; state.billsPaid[cb.dataset.bp] = state.billsPaid[cb.dataset.bp] || {}; state.billsPaid[cb.dataset.bp][b.name] = cb.checked; save(); }));
@@ -1448,7 +1471,8 @@ screens.settings = function (el) {
   </div><p class="group-foot">Changes save on this device instantly and sync to your account in the background — including after you've been offline.</p>
 `;
   el.innerHTML = `${accountGroup}
-  <div class="group-label">Appearance</div><div class="card" style="padding:12px">${segmented([["system", "Automatic"], ["light", "Light"], ["dark", "Dark"]], theme, "theme", "Appearance")}</div>
+  <div class="group-label">Appearance</div><div class="card" style="padding:12px">${segmented([["system", "Automatic"], ["light", "Light"], ["dark", "Dark"]], theme, "theme", "Appearance")}${palettePicker()}</div>
+  ${proVisible() || Lock.enabled() ? `<div class="group-label">Security</div><div class="list"><button type="button" class="row has-ico" data-action="app-lock"><span class="ico">${ic("lock")}</span><span class="grow"><span class="t">App Lock</span><span class="s">${Lock.enabled() ? "Passcode required on this device" : "Protect Keel with a passcode"}</span></span>${Lock.enabled() ? '<span class="v">On</span>' : proTag()}${ic("chevR", 'class="chev"')}</button></div>` : ""}
 
   <div class="group-label">Expense Categories</div><div class="list">${state.categories.map((c, i) => `<div class="row"><span class="grow t">${esc(c.name)}</span>
       <label class="sr-only" for="ct${i}">Type for ${esc(c.name)}</label><select id="ct${i}" data-ci="${i}" style="width:130px;min-height:36px;font-size:15px">${["Needs", "Wants", "Savings"].map(t => opt(t, t, c.type === t)).join("")}</select>
@@ -1456,6 +1480,7 @@ screens.settings = function (el) {
   <div class="card"><div class="form-grid"><div class="field"><label for="ncName">New category</label><input id="ncName" maxlength="60"></div>
     <div class="field"><label for="ncType">Type</label><select id="ncType"><option>Needs</option><option>Wants</option><option>Savings</option></select></div>
     <button type="button" class="btn" id="ncAdd">Add</button></div></div>
+  ${!isPro() && proVisible() ? `<p class="group-foot" style="margin:-8px 6px 0">${Math.min(customCategoryCount(), FREE_LIMITS.categories)} of ${FREE_LIMITS.categories} custom categories included with Keel${canSell() ? " · unlimited with Keel Pro" : ""}.</p>` : ""}
 
   <div class="group-label">Income Categories</div><div class="list">${state.incomeCategories.map((c, i) => `<div class="row"><span class="grow t">${esc(c.name)}</span><button type="button" class="iconbtn del" data-idel="${i}" aria-label="Delete ${esc(c.name)}">${ic("trash")}</button></div>`).join("") || '<div class="row muted">No income categories.</div>'}</div>
   <div class="card"><div class="form-grid"><div class="field"><label for="niName">New income category</label><input id="niName" maxlength="60"></div><button type="button" class="btn" id="niAdd">Add</button></div></div>
@@ -1483,9 +1508,10 @@ screens.settings = function (el) {
     <button type="button" class="row danger" id="resetAll">Erase All Budget Data</button>
     ${guest ? "" : `<button type="button" class="row danger" data-action="delete-account">Delete Account…</button>`}</div>
   <p class="group-foot">${guest ? "Erasing removes the budget saved on this device." : "Erasing budget data keeps your account. Deleting your account permanently removes your account and everything stored with it."}</p>
-  <img class="about-ico" src="apple-touch-icon.png" alt="" width="56" height="56"><p class="group-foot" style="text-align:center;margin-top:8px">${esc(APP_NAME)} · Version ${esc(CFG.APP_VERSION || "dev")}<br>Operated by ${OPERATOR}</p>`;
+  <img class="about-ico" src="apple-touch-icon.png" alt="" width="56" height="56"><p class="group-foot" style="text-align:center;margin-top:8px">${esc(APP_NAME)} · Version ${APP_RELEASE} (${esc(CFG.APP_VERSION || "dev")})<br>Operated by ${OPERATOR}</p>`;
 
   $$("[data-theme]", el).forEach(b => b.addEventListener("click", () => { setTheme(b.dataset.theme); setSegment(b.parentNode, b.dataset.theme, "theme"); setTimeout(render, 250); }));
+  $$("[data-palette]", el).forEach(b => b.addEventListener("click", () => { setPalette(b.dataset.palette); setTimeout(render, 120); }));
   $$("[data-ci]", el).forEach(s => s.addEventListener("change", () => { state.categories[+s.dataset.ci].type = s.value; commit(); }));
   $$("[data-cdel]", el).forEach(b => b.addEventListener("click", async () => {
     const c = state.categories[+b.dataset.cdel];
@@ -1507,12 +1533,14 @@ screens.settings = function (el) {
     const n = el.querySelector("#ncName").value.trim();
     if (!n) return toast("Enter a category name.");
     if (state.categories.some(c => c.name === n) || state.incomeCategories.some(c => c.name === n)) return toast("That category already exists.");
+    if (!isPro() && customCategoryCount() >= FREE_LIMITS.categories && !needPro("categories", `You've reached the ${FREE_LIMITS.categories} custom categories included with Keel.`)) return;
     state.categories.push({ name: n, type: el.querySelector("#ncType").value }); commit();
   });
   el.querySelector("#niAdd").addEventListener("click", () => {
     const n = el.querySelector("#niName").value.trim();
     if (!n) return toast("Enter a category name.");
     if (state.incomeCategories.some(c => c.name === n) || state.categories.some(c => c.name === n)) return toast("That category already exists.");
+    if (!isPro() && customCategoryCount() >= FREE_LIMITS.categories && !needPro("categories", `You've reached the ${FREE_LIMITS.categories} custom categories included with Keel.`)) return;
     state.incomeCategories.push({ name: n }); commit();
   });
   el.querySelector("#naAdd").addEventListener("click", () => {
@@ -1751,6 +1779,7 @@ async function signOut() {
   clearUserData(uid);       // shared-device privacy: no budget left behind after sign-out
   try { await sb.auth.signOut({ scope: "local" }); } catch (e) { /* local sign-out still clears the session */ }
   clearGuestData();
+  Lock.clear();
   startGuest({ blank: true });
   toast("Signed out. Your budget is safe in your account.");
 }
@@ -1760,12 +1789,14 @@ function deleteAccountSheet() {
     title: "Delete Account",
     body: `<div class="big-icon" style="background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)">${ic("trash")}</div>
       <p class="msg" style="text-align:center">This permanently deletes your ${esc(APP_NAME)} account (${esc(currentUser.email || "")}) and all budget data stored with it, on every device. This can't be undone.</p>
+      ${isPro() && Pro.info && !Pro.info.cancelAt ? `<div class="notice info" style="margin-bottom:14px">${ic("info")}<div>Deleting your account doesn't cancel your Keel Pro subscription.${canSell() ? ` Cancel it first in <button type="button" class="linkbtn" id="delManage" style="min-height:0;padding:0">Manage Subscription</button>.` : ""}</div></div>` : ""}
       <div class="field"><label for="delConfirm">Type DELETE to confirm</label><input id="delConfirm" class="confirm-input" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="DELETE" data-autofocus></div>
       <div class="notice error mt" id="delErr" hidden></div>
       <div class="sheet-actions"><button type="button" class="btn block destructive" id="delGo" disabled>Delete Account</button><button type="button" class="btn block gray" data-close>Cancel</button></div>`,
     onMount(sheet, close) {
       const inp = sheet.querySelector("#delConfirm"), btn = sheet.querySelector("#delGo"), err = sheet.querySelector("#delErr");
       inp.addEventListener("input", () => { btn.disabled = inp.value.trim() !== "DELETE"; });
+      const dm = sheet.querySelector("#delManage"); if (dm) dm.addEventListener("click", () => openPortal());
       btn.addEventListener("click", async () => {
         if (inp.value.trim() !== "DELETE") return;
         err.hidden = true;
@@ -1781,6 +1812,7 @@ function deleteAccountSheet() {
         teardownUser();
         try { await sb.auth.signOut({ scope: "local" }); } catch (e) { /* user no longer exists */ }
         clearGuestData();
+        Lock.clear();
         startGuest({ blank: true });
         toast("Your account and all of its data have been permanently deleted.");
       });
@@ -1816,6 +1848,7 @@ async function offerImport(remoteHasData) {
 function teardownUser() {
   Sync.stop();
   currentUser = null; guestMode = false; guestMerge = null; state = null; meta = { updatedAt: 0, remoteAt: 0, dirty: false };
+  Pro.clear(); applyTheme();
   appShown = false; lastRendered = null;
   Object.keys(charts).forEach(k => { charts[k].destroy(); delete charts[k]; });
   closeAllSheets();
@@ -1899,6 +1932,7 @@ async function mergeGuest(row) {
 async function bootUser(user) {
   guestMode = false;
   currentUser = user;
+  Pro.load(user.id); applyTheme();
   const local = readCache(user.id);
   const guest = guestBudgetToMove();
   guestMerge = guest ? { data: guest.data, live: !local, busy: false } : null;
@@ -1922,6 +1956,10 @@ async function bootUser(user) {
   Sync.lastPull = Date.now();
   Sync.start();
   if (fetched && !guestMerge) maybeOfferImport(!!row || meta.remoteAt > 0);
+  await Pro.refresh(true);
+  if (!currentUser || currentUser.id !== user.id) return;
+  if (fetched) runAutoPost();
+  pollProAfterCheckout();
 }
 
 async function onAuth(event, session) {
@@ -1938,6 +1976,7 @@ async function onAuth(event, session) {
       teardownUser();
       clearUserData(uid);
       clearGuestData();
+      Lock.clear();
       startGuest({ blank: true });
       toast("You've been signed out.");
     }
@@ -1956,12 +1995,17 @@ async function onAuth(event, session) {
 
 /* ================= THEME ================= */
 function applyTheme() {
-  const t = localStorage.getItem(THEME_KEY) || "system";
-  if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
-  else document.documentElement.removeAttribute("data-theme");
+  let t = "system";
+  try { t = localStorage.getItem(THEME_KEY) || "system"; } catch (e) { /* ignore */ }
+  const root = document.documentElement;
+  if (t === "light" || t === "dark") root.setAttribute("data-theme", t);
+  else root.removeAttribute("data-theme");
+  const p = currentPalette();
+  if (p === "ivory") root.removeAttribute("data-palette"); else root.setAttribute("data-palette", p);
+  const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
   $$('meta[name="theme-color"]').forEach(m => {
     if (!m.dataset.orig) m.dataset.orig = m.getAttribute("content");
-    m.setAttribute("content", t === "light" ? "#F7F6F3" : t === "dark" ? "#0B0B0F" : m.dataset.orig);
+    m.setAttribute("content", p !== "ivory" && bg ? bg : t === "light" ? "#F7F6F3" : t === "dark" ? "#0B0B0F" : m.dataset.orig);
   });
 }
 function setTheme(t) { try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* ignore */ } applyTheme(); }
@@ -2022,6 +2066,777 @@ function applyUpdate(worker) {
   worker.postMessage({ type: "SKIP_WAITING" });
 }
 
+/* ================= 11. KEEL PRO =================
+   Paid tier, sold on the web only through Stripe Payment Links (no server holds a Stripe key).
+   - Status: public.subscriptions (written only by the stripe-webhook Edge Function; RLS = read own row).
+     trialing / active = Pro. Cached per user in localStorage for offline use; refreshed on sign-in and focus.
+   - Store wrappers (Android TWA, Windows app): every purchase surface (Pro row, paywall, prices, payment and
+     portal links) is hidden. A user who already has Pro keeps Pro features there.
+   - Free stays exactly as before. Limits apply only to ADDING items beyond the free allowance;
+     nothing a user already has is ever removed or locked. */
+const PRO_LINKS = { monthly: "https://buy.stripe.com/fZuaEX4Iv0XPe9h3di2oE0g", yearly: "https://buy.stripe.com/6oUdR9ej55e5d5d15a2oE0h" };
+const PRO_PORTAL = "https://billing.stripe.com/p/login/aFa28rfn97mdfdl7ty2oE02";
+const PRO_PLANS = {
+  yearly: { label: "Yearly", price: "$29.99", per: "year", note: "$2.50 a month, billed yearly", tag: "Save 37%" },
+  monthly: { label: "Monthly", price: "$3.99", per: "month", note: "Billed monthly", tag: "" }
+};
+const FREE_LIMITS = { goals: 3, categories: 5 };
+const PRO_CACHE = uid => "budgetApp.pro." + uid;
+const PALETTE_KEY = "budgetApp.palette";
+const WRAPPER_KEY = "budgetApp.storeWrapper";
+const LOCK_KEY = "budgetApp.lock";
+
+/** "android" | "windows" | "" — true when running inside a store package (purchase UI must stay hidden). */
+const STORE = (function detectStoreWrapper() {
+  const read = s => { try { return s.getItem(WRAPPER_KEY) || ""; } catch (e) { return ""; } };
+  const write = (s, v) => { try { s.setItem(WRAPPER_KEY, v); } catch (e) { /* ignore */ } };
+  let w = read(sessionStorage) || read(localStorage);
+  if (w) { write(sessionStorage, w); return w; }
+  const ref = String(document.referrer || ""), ua = String(navigator.userAgent || "");
+  const mm = q => !!(window.matchMedia && matchMedia(q).matches);
+  const standalone = mm("(display-mode: standalone)") || mm("(display-mode: window-controls-overlay)") || mm("(display-mode: minimal-ui)") || mm("(display-mode: fullscreen)");
+  if (/^android-app:\/\//i.test(ref)) w = "android";                                              // Trusted Web Activity (Google Play)
+  else if ((window.chrome && window.chrome.webview) || /MSAppHost|WebView2|EdgeWebView/i.test(ua)) w = "windows"; // WebView2 / UWP host
+  if (w) { write(sessionStorage, w); write(localStorage, w); return w; }                         // definite: remember on this device
+  if (/Windows NT/i.test(ua) && standalone) { write(sessionStorage, "windows"); return "windows"; } // Microsoft Store PWA (conservative)
+  return "";
+})();
+const canSell = () => !STORE && IS_CONFIGURED;
+const isPro = () => Pro.active;
+/** Whether Pro features should appear at all: always for Pro users, and wherever Pro can be bought. */
+const proVisible = () => isPro() || canSell();
+
+const Pro = {
+  info: null, active: false, lastFetch: 0, inflight: null, welcomePending: false,
+  compute() {
+    const i = this.info;
+    let ok = !!(currentUser && i && (i.status === "active" || i.status === "trialing"));
+    // Offline for a long time with a cached status: stop trusting it a few days after the paid period ended.
+    if (ok && i.periodEnd && Date.now() > i.periodEnd + 3 * 864e5 && (i.checkedAt || 0) < i.periodEnd) ok = false;
+    this.active = ok;
+  },
+  load(uid) {
+    try { const o = JSON.parse(localStorage.getItem(PRO_CACHE(uid)) || "null"); this.info = o && typeof o === "object" ? o : null; }
+    catch (e) { this.info = null; }
+    this.compute();
+  },
+  clear() { this.info = null; this.active = false; this.lastFetch = 0; },
+  async refresh(force = false) {
+    if (!currentUser || !sb || !navigator.onLine) return this.active;
+    if (!force && Date.now() - this.lastFetch < 20000) return this.active;
+    if (this.inflight) return this.inflight;
+    const uid = currentUser.id;
+    this.inflight = (async () => {
+      try {
+        const { data, error } = await sb.from("subscriptions").select("status, plan, current_period_end, cancel_at_period_end, updated_at").eq("user_id", uid);
+        if (error) throw error;
+        if (!currentUser || currentUser.id !== uid) return false;
+        this.lastFetch = Date.now();
+        const rows = (data || []).map(r => ({ status: String(r.status || ""), plan: r.plan || "", periodEnd: Date.parse(r.current_period_end) || 0, cancelAt: !!r.cancel_at_period_end, at: Date.parse(r.updated_at) || 0 }));
+        const live = rows.filter(r => r.status === "active" || r.status === "trialing").sort((a, b) => b.periodEnd - a.periodEnd);
+        const best = live[0] || rows.sort((a, b) => b.at - a.at)[0] || null;
+        const next = best ? { status: best.status, plan: best.plan, periodEnd: best.periodEnd, cancelAt: best.cancelAt } : null;
+        const before = JSON.stringify(this.info ? { status: this.info.status, plan: this.info.plan, periodEnd: this.info.periodEnd, cancelAt: this.info.cancelAt } : null);
+        const was = this.active;
+        this.info = next ? Object.assign({ checkedAt: Date.now() }, next) : null;
+        try { if (this.info) localStorage.setItem(PRO_CACHE(uid), JSON.stringify(this.info)); else localStorage.removeItem(PRO_CACHE(uid)); } catch (e) { /* ignore */ }
+        this.compute();
+        if (before !== JSON.stringify(next) || was !== this.active) onProChange(was);
+      } catch (e) { /* offline or not reachable: keep the cached status */ }
+      finally { this.inflight = null; }
+      return this.active;
+    })();
+    return this.inflight;
+  }
+};
+function onProChange(was) {
+  applyTheme();
+  if (appShown) requestRender();
+  if (isPro()) setTimeout(runAutoPost, 400);
+  if (!was && isPro() && Pro.welcomePending) { Pro.welcomePending = false; proWelcome(); }
+}
+/** Back from Stripe Checkout (?pro=success): the webhook usually lands within seconds — poll briefly. */
+function pollProAfterCheckout() {
+  if (!Pro.welcomePending) return;
+  if (!currentUser) { toast("Sign in to the account you subscribed with to unlock Keel Pro."); return; }
+  if (isPro()) { Pro.welcomePending = false; proWelcome(); return; }
+  toast("Finishing your Keel Pro setup…");
+  const delays = [0, 2500, 5000, 9000, 15000, 25000, 45000];
+  let i = 0;
+  const tick = async () => {
+    if (!Pro.welcomePending || !currentUser) return;
+    await Pro.refresh(true);
+    if (isPro() || !Pro.welcomePending) return;
+    i += 1;
+    if (i < delays.length) setTimeout(tick, delays[i]);
+    else { Pro.welcomePending = false; toast(`Your subscription is still being confirmed. It unlocks automatically — or email ${CONTACT_EMAIL}.`); }
+  };
+  setTimeout(tick, delays[0]);
+}
+const fmtDate = ms => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+function proStatusLine() {
+  const i = Pro.info;
+  if (!i) return "";
+  const end = i.periodEnd ? fmtDate(i.periodEnd) : "";
+  const plan = i.plan === "yearly" ? "Yearly" : i.plan === "monthly" ? "Monthly" : "";
+  if (i.status === "trialing") return `Free trial${end ? (i.cancelAt ? " · ends " : " · first payment ") + end : ""}`;
+  if (i.status === "active") return `${plan ? plan + " · " : ""}${i.cancelAt ? "ends " : "renews "}${end}`.replace(/ · $/, "");
+  return "";
+}
+
+/* ---------- Gate helper ---------- */
+const PRO_REASONS = {
+  insights: "Insights is part of Keel Pro.",
+  reports: "PDF reports are part of Keel Pro.",
+  lock: "App Lock is part of Keel Pro.",
+  themes: "Premium themes are part of Keel Pro.",
+  bills: "Upcoming bills on Home are part of Keel Pro.",
+  recurring: "Automatic recurring transactions are part of Keel Pro.",
+  goals: `Keel includes ${FREE_LIMITS.goals} savings goals. Keel Pro gives you unlimited goals.`,
+  categories: `Keel includes ${FREE_LIMITS.categories} custom categories. Keel Pro gives you unlimited categories.`
+};
+/** True if the user has Pro. Otherwise opens the paywall (web) or shows a neutral message (store app). */
+function needPro(reason, storeMsg) {
+  if (isPro()) return true;
+  if (canSell()) openPaywall(reason);
+  else if (storeMsg) toast(storeMsg);
+  return false;
+}
+const DEFAULT_CAT_NAMES = new Set(DEFAULT_EXPENSE_CATS.map(c => c.name).concat(DEFAULT_INCOME_CATS.map(c => c.name)));
+const customCategoryCount = () => state.categories.concat(state.incomeCategories).filter(c => !DEFAULT_CAT_NAMES.has(c.name)).length;
+const proTag = () => (isPro() ? "" : `<span class="pro-tag">Pro</span>`);
+function proRow(id, sub) {
+  const r = ROUTES[id];
+  return `<button type="button" class="row has-ico" data-go="${id}"><span class="ico ${r.color || "c-blue"}">${ic(r.icon)}</span><span class="grow"><span class="t">${esc(r.label || r.title)}</span>${sub ? `<span class="s">${esc(sub)}</span>` : ""}</span>${proTag()}${ic("chevR", 'class="chev"')}</button>`;
+}
+function proBanner(reason, title, text) {
+  if (isPro() || !canSell()) return "";
+  return `<button type="button" class="banner pro-banner" data-paywall="${esc(reason)}"><span class="ico">${ic("sparkle")}</span><span class="grow"><b>${esc(title)}</b><span>${esc(text)}</span></span><span class="pro-tag">Pro</span></button>`;
+}
+
+/* ---------- Paywall ---------- */
+const PRO_FEATURES = [
+  ["chartline", "Insights", "Yearly trends, categories and a forecast"],
+  ["flag", "Unlimited goals and categories", "No limits on what you plan for"],
+  ["calendarCheck", "Upcoming bills and recurring", "Bills due soon on Home, costs added for you"],
+  ["doc", "PDF reports", "Monthly and yearly statements"],
+  ["lock", "App Lock", "Passcode protection on this device"],
+  ["circleHalf", "Premium themes", "Slate, Evergreen, Graphite, Bordeaux"]
+];
+function openPaywall(reason = "") {
+  if (!canSell()) return;
+  if (isPro()) return openProSheet();
+  let plan = "yearly";
+  const signedIn = !!currentUser;
+  const fine = p => `7 days free, then ${PRO_PLANS[p].price} per ${PRO_PLANS[p].per}. Cancel anytime before the trial ends and you won't be charged. Payments are processed securely by Stripe.`;
+  openSheet({
+    title: "",
+    body: `<div class="pw">
+      <div class="pw-head"><img class="pw-mark" src="apple-touch-icon.png" alt="" width="64" height="64"><h2>Keel Pro</h2>
+      <p>${esc(PRO_REASONS[reason] || "A deeper view of your money, in the same calm, private budget.")}</p></div>
+      <ul class="pw-list">${PRO_FEATURES.map(([icon, t, s]) => `<li><span class="ico">${ic(icon)}</span><span><b>${esc(t)}</b><span>${esc(s)}</span></span></li>`).join("")}</ul>
+      ${signedIn ? `<div class="pw-plans" role="radiogroup" aria-label="Plan">${["yearly", "monthly"].map(p => `<button type="button" role="radio" class="pw-plan${p === plan ? " on" : ""}" aria-checked="${p === plan}" data-plan="${p}">
+          <span class="pw-radio" aria-hidden="true"></span><span class="grow"><b>${PRO_PLANS[p].label}</b><span>${esc(PRO_PLANS[p].note)}</span></span>
+          <span class="pw-price"><b>${PRO_PLANS[p].price}</b><span>per ${PRO_PLANS[p].per}</span></span>${PRO_PLANS[p].tag ? `<span class="pw-save">${PRO_PLANS[p].tag}</span>` : ""}</button>`).join("")}</div>
+        <div class="notice error" id="pwErr" hidden></div>
+        <button type="button" class="btn block" id="pwGo">Start 7-Day Free Trial</button>
+        <p class="pw-fine" id="pwFine">${esc(fine(plan))}</p>
+        <p class="pw-fine"><a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · <button type="button" class="linkbtn" id="pwRestore">Already subscribed? Refresh</button></p>`
+      : `<div class="notice info">${ic("person")}<div>Keel Pro is linked to a free Keel account, so it works on all your devices. Create one or sign in to start your free trial.</div></div>
+        <div class="sheet-actions"><button type="button" class="btn block" data-pw-auth="signup">Create Free Account</button><button type="button" class="btn block tinted" data-pw-auth="signin">Sign In</button></div>
+        <p class="pw-fine">7-day free trial, then ${PRO_PLANS.yearly.price} per year or ${PRO_PLANS.monthly.price} per month. Cancel anytime.</p>`}
+    </div>`,
+    onMount(sheet, close) {
+      $$("[data-pw-auth]", sheet).forEach(b => b.addEventListener("click", () => { close(true); openAuthFromApp(b.dataset.pwAuth); }));
+      $$("[data-plan]", sheet).forEach(b => b.addEventListener("click", () => {
+        plan = b.dataset.plan;
+        $$("[data-plan]", sheet).forEach(x => { const on = x.dataset.plan === plan; x.classList.toggle("on", on); x.setAttribute("aria-checked", on); });
+        sheet.querySelector("#pwFine").textContent = fine(plan);
+      }));
+      const restore = sheet.querySelector("#pwRestore");
+      if (restore) restore.addEventListener("click", async () => {
+        if (!navigator.onLine) return toast("You're offline. Connect to check your subscription.");
+        await Pro.refresh(true);
+        if (isPro()) { close(true); toast("Keel Pro is active."); } else toast("No active Keel Pro subscription found for this account.");
+      });
+      const goBtn = sheet.querySelector("#pwGo");
+      if (goBtn) goBtn.addEventListener("click", async () => {
+        const err = sheet.querySelector("#pwErr");
+        if (!navigator.onLine) { err.innerHTML = ic("alert") + "<div>You're offline. Connect to the internet to start your trial.</div>"; err.hidden = false; return; }
+        if (!currentUser) return;
+        setBusy(goBtn, true);
+        try { if (meta.dirty) await Promise.race([Sync.push(), new Promise(r => setTimeout(r, 2500))]); } catch (e) { /* the local copy is safe either way */ }
+        writeCache();
+        const u = new URL(PRO_LINKS[plan]);
+        u.searchParams.set("client_reference_id", currentUser.id);
+        if (currentUser.email) u.searchParams.set("prefilled_email", currentUser.email);
+        location.assign(u.toString());
+        setTimeout(() => setBusy(goBtn, false, "Start 7-Day Free Trial"), 8000);
+      });
+    }
+  });
+}
+/** Pro users: status, shortcuts and Manage Subscription. */
+function openProSheet() {
+  if (!isPro()) return canSell() ? openPaywall() : undefined;
+  const line = proStatusLine();
+  openSheet({
+    title: "Keel Pro",
+    body: `<div class="pw"><div class="pw-head"><img class="pw-mark" src="apple-touch-icon.png" alt="" width="64" height="64"><h2>Keel Pro</h2><p>${esc(line || "Active")}</p></div>
+      <div class="list">${[["insights", "chartline"], ["reports", "doc"]].map(([id, icon]) => `<button type="button" class="row has-ico" data-go="${id}"><span class="ico">${ic(icon)}</span><span class="grow t">${esc(ROUTES[id].title)}</span>${ic("chevR", 'class="chev"')}</button>`).join("")}
+        <button type="button" class="row has-ico" data-action="app-lock"><span class="ico">${ic("lock")}</span><span class="grow t">App Lock</span><span class="v">${Lock.enabled() ? "On" : "Off"}</span>${ic("chevR", 'class="chev"')}</button>
+        <button type="button" class="row has-ico" data-go="settings"><span class="ico">${ic("circleHalf")}</span><span class="grow t">Themes</span>${ic("chevR", 'class="chev"')}</button></div>
+      ${canSell() ? `<div class="sheet-actions"><button type="button" class="btn block tinted" id="proManage">Manage Subscription</button></div>
+        <p class="pw-fine">Opens the secure Stripe portal. Sign in with ${esc((currentUser && currentUser.email) || "your account email")} to switch plans, update your payment method, download invoices or cancel.</p>` : ""}
+    </div>`,
+    onMount(sheet, close) {
+      const m = sheet.querySelector("#proManage");
+      if (m) m.addEventListener("click", () => { openPortal(); close(true); });
+    }
+  });
+}
+function openPortal() {
+  if (!canSell()) return;
+  const u = new URL(PRO_PORTAL);
+  if (currentUser && currentUser.email) u.searchParams.set("prefilled_email", currentUser.email);
+  const w = window.open(u.toString(), "_blank", "noopener");
+  if (!w) location.assign(u.toString());
+}
+function proWelcome() {
+  openSheet({
+    title: "",
+    body: `<div class="pw"><div class="pw-head"><div class="big-icon">${ic("check")}</div><h2>Welcome to Keel Pro</h2>
+      <p>${esc(proStatusLine() || "Your subscription is active.")}. Everything below is unlocked on all your devices.</p></div>
+      <div class="sheet-actions"><button type="button" class="btn block" data-go="insights">Open Insights</button><button type="button" class="btn block gray" data-close>Done</button></div></div>`
+  });
+}
+
+/* ---------- Upcoming bills (Home) + recurring transactions ---------- */
+const isoDay = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const daysIn = (y, m) => new Date(y, m, 0).getDate(); // m = 1..12
+/** Unpaid bills overdue this month or due within `days` days (crossing into next month). */
+function upcomingBills(days) {
+  const now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const out = [];
+  state.bills.forEach(b => {
+    for (let k = 0; k <= 1; k++) {
+      const y = today.getFullYear() + (today.getMonth() + k > 11 ? 1 : 0), m = (today.getMonth() + k) % 12 + 1;
+      const due = new Date(y, m - 1, Math.min(b.dueDay, daysIn(y, m)));
+      const diff = Math.round((due - today) / 864e5);
+      const mk = y + "-" + String(m).padStart(2, "0");
+      const paid = !!(state.billsPaid[mk] && state.billsPaid[mk][b.name]);
+      if (paid) continue;
+      if ((k === 0 && diff < 0) || (diff >= 0 && diff <= days)) out.push({ bill: b, due, diff, mk });
+    }
+  });
+  return out.sort((a, b) => a.diff - b.diff);
+}
+function upcomingBillsCard() {
+  if (!isPro() || !state.bills.length) return "";
+  const days = state.billReminderDays || 7;
+  const list = upcomingBills(days);
+  const when = x => x.diff < 0 ? `Overdue since ${x.due.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` :
+    x.diff === 0 ? "Due today" : `Due ${x.due.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} · in ${x.diff} day${x.diff === 1 ? "" : "s"}`;
+  return `<div class="card upcoming"><div class="card-h"><h2>Upcoming Bills</h2><button type="button" class="linkbtn" data-go="bills">Next ${days} days</button></div>
+    ${list.length ? `<div class="up-list">${list.map(x => `<div class="up-row${x.diff < 0 ? " late" : ""}"><span class="grow"><span class="t">${esc(x.bill.name)}</span><span class="s">${esc(when(x))}</span></span>
+      <span class="amt">${fmt(x.bill.amount)}</span><button type="button" class="btn small tinted" data-billpay="${esc(x.mk)}" data-billname="${esc(x.bill.name)}">Paid</button></div>`).join("")}</div>`
+      : `<p class="muted">Nothing due in the next ${days} days.</p>`}</div>`;
+}
+function bindUpcoming(el) {
+  $$("[data-billpay]", el).forEach(b => b.addEventListener("click", () => {
+    const mk = b.dataset.billpay, name = b.dataset.billname;
+    state.billsPaid[mk] = state.billsPaid[mk] || {};
+    state.billsPaid[mk][name] = true;
+    commit(); toast(`${name} marked as paid.`);
+  }));
+}
+function nextOccurrence(iso, freq, anchorDay) {
+  const [y, m, d] = iso.split("-").map(Number);
+  let dt;
+  if (freq === "Weekly") dt = new Date(y, m - 1, d + 7);
+  else if (freq === "Bi-Weekly") dt = new Date(y, m - 1, d + 14);
+  else if (freq === "Yearly") { const ny = y + 1; dt = new Date(ny, m - 1, Math.min(anchorDay || d, daysIn(ny, m))); }
+  else { const nm = m === 12 ? 1 : m + 1, ny = m === 12 ? y + 1 : y; dt = new Date(ny, nm - 1, Math.min(anchorDay || d, daysIn(ny, nm))); }
+  return isoDay(dt);
+}
+/** Pro: add every due occurrence of auto-add recurring items as real transactions (up to today). */
+function runAutoPost() {
+  if (!isPro() || !state || guestMerge || !appShown) return 0;
+  const today = isoDay(new Date());
+  let n = 0;
+  state.recurring.forEach(r => {
+    if (!r.auto || !/^\d{4}-\d{2}-\d{2}$/.test(r.next || "")) return;
+    let guard = 0;
+    while (r.next <= today && guard < 120) {
+      const acct = state.accounts.some(a => a.name === r.account) ? r.account : ((state.accounts[0] || {}).name || "");
+      state.transactions.push({ date: r.next, description: r.name, category: r.category, amount: r.amount, account: acct });
+      r.next = nextOccurrence(r.next, r.frequency, r.day);
+      n++; guard++;
+    }
+  });
+  if (n) { save(); requestRender(); toast(`Added ${n} recurring transaction${n === 1 ? "" : "s"} to Activity.`); }
+  return n;
+}
+function autoPostSheet(r) {
+  const today = isoDay(new Date());
+  openSheet({
+    title: "Auto-Add to Activity",
+    body: `<form id="apForm" class="stack" novalidate><p class="msg" style="margin-bottom:0">${esc(r.name)} · ${fmt(r.amount)} ${esc(r.frequency.toLowerCase())}. Keel adds it to Activity on each due date.</p>
+      <div class="form-grid" style="grid-template-columns:1fr 1fr">
+        <div class="field"><label for="apNext">Next date</label><input id="apNext" type="date" value="${esc(r.next || today)}"></div>
+        <div class="field"><label for="apAcct">Account</label><select id="apAcct">${state.accounts.map(a => opt(a.name, a.name, a.name === r.account)).join("")}</select></div></div>
+      <div class="sheet-actions"><button type="submit" class="btn block">Turn On</button></div></form>`,
+    onMount(sheet, close) {
+      sheet.querySelector("#apForm").addEventListener("submit", e => {
+        e.preventDefault();
+        const next = sheet.querySelector("#apNext").value;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return toast("Please pick a date.");
+        Object.assign(r, { auto: true, next, day: +next.slice(8), account: sheet.querySelector("#apAcct").value });
+        close(true); commit();
+        setTimeout(runAutoPost, 300);
+        toast(next <= today ? "Turned on. Adding what's due now." : `Turned on. First one on ${fmtDate(Date.parse(next + "T12:00:00"))}.`);
+      });
+    }
+  });
+}
+
+/* ---------- Insights ---------- */
+function yearsWithData() {
+  const ys = new Set(state.transactions.map(t => t.date.slice(0, 4)));
+  ys.add(Y);
+  return Array.from(ys).filter(y => /^\d{4}$/.test(y)).sort().reverse();
+}
+function monthSpend(yr, m) { return kpis(state.transactions, state.categories, yr + "-" + String(m).padStart(2, "0")); }
+/** Simple forecast: what's spent so far, plus everyday spending at its usual daily rate for the days left,
+    plus bills not yet paid. Large one-off payments (rent, big purchases) are not extrapolated. */
+function spendingForecast() {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, d = now.getDate(), dim = daysIn(y, m), left = dim - d;
+  const isExp = t => { const ty = catType(t.category, state.categories); return ty && ty !== "Income"; };
+  const monthTx = (yy, mm) => state.transactions.filter(t => t.date.startsWith(yy + "-" + String(mm).padStart(2, "0")) && isExp(t));
+  const everyday = list => { const tot = list.reduce((a, t) => a + t.amount, 0), cap = Math.max(50000, tot * 0.2); return list.filter(t => t.amount < cap).reduce((a, t) => a + t.amount, 0); };
+  const cur = monthTx(y, m), spent = cur.reduce((a, t) => a + t.amount, 0);
+  const prev = [1, 2, 3].map(k => { const dt = new Date(y, m - 1 - k, 1); const l = monthTx(dt.getFullYear(), dt.getMonth() + 1); return { total: l.reduce((a, t) => a + t.amount, 0), daily: everyday(l) / daysIn(dt.getFullYear(), dt.getMonth() + 1) }; }).filter(x => x.total > 0);
+  const avg3 = prev.length ? Math.round(prev.reduce((a, x) => a + x.total, 0) / prev.length) : 0;
+  const histDaily = prev.length ? prev.reduce((a, x) => a + x.daily, 0) / prev.length : 0;
+  const curDaily = d > 0 ? everyday(cur) / d : 0;
+  const daily = prev.length ? (d >= 7 ? curDaily * 0.5 + histDaily * 0.5 : histDaily) : curDaily;
+  const mk = y + "-" + String(m).padStart(2, "0"), paid = state.billsPaid[mk] || {};
+  const billsLeft = state.bills.filter(b => !paid[b.name] && Math.min(b.dueDay, dim) > d).reduce((a, b) => a + b.amount, 0);
+  const month = Math.round(spent + daily * left + billsLeft);
+  const nextMonth = avg3 ? Math.round((avg3 + month) / 2) : month;
+  const ytd = state.transactions.reduce((a, t) => (t.date.startsWith(y + "-") && isExp(t) ? a + t.amount : a), 0);
+  const yearEnd = ytd - spent + month + nextMonth * (12 - m);
+  const mb = state.budgets[mk] || {};
+  const budget = state.categories.filter(c => c.type !== "Income").reduce((a, c) => a + (mb[c.name] || 0), 0);
+  return { spent, month, billsLeft, nextMonth, yearEnd, budget, avg3, hasHistory: prev.length > 0, monthName: MONTHS_LONG[m - 1], nextName: MONTHS_LONG[m % 12], year: y };
+}
+function proLocked(el, reason, icon, title, text) {
+  if (!canSell()) { go("more"); return; }
+  el.innerHTML = `<div class="card">${emptyState(icon, title, text, `<button type="button" class="btn small" data-paywall="${esc(reason)}">See Keel Pro</button>`)}</div>`;
+}
+screens.insights = function (el) {
+  if (!isPro()) return proLocked(el, "insights", "chartline", "Insights is part of Keel Pro", "See yearly trends, category breakdowns and a simple forecast of your spending.");
+  const years = yearsWithData();
+  if (!years.includes(ui.insYear)) ui.insYear = Y;
+  const yr = ui.insYear, prevYr = String(+yr - 1);
+  const mStats = MONTHS.map((_, i) => monthSpend(yr, i + 1)), pStats = MONTHS.map((_, i) => monthSpend(prevYr, i + 1));
+  const hasPrev = pStats.some(s => s.expenses > 0);
+  const cur = yr === Y, monthsElapsed = cur ? CUR_MONTH : 12;
+  const spentY = mStats.reduce((a, s) => a + s.expenses, 0), incY = mStats.reduce((a, s) => a + s.income, 0);
+  const spentPrevSame = pStats.slice(0, monthsElapsed).reduce((a, s) => a + s.expenses, 0);
+  const yoy = spentPrevSame > 0 ? (spentY - spentPrevSame) / spentPrevSame * 100 : null;
+  const f = spendingForecast();
+  // category breakdown: selected year, plus last 3 months vs the 3 before (current year only)
+  const cats = spendingByCategory(state.transactions.filter(t => t.date.startsWith(yr + "-")), state.categories, null);
+  const total = cats.reduce((a, c) => a + c.cents, 0), top = cats.length ? cats[0].cents : 0;
+  const now = new Date(), win = (from, to) => { const s = isoDay(new Date(now.getFullYear(), now.getMonth() - from, 1)), e = isoDay(new Date(now.getFullYear(), now.getMonth() - to, 1)); return t => t.date >= s && t.date < e; };
+  const recent = win(2, -1), before = win(5, 2);
+  const catChange = name => {
+    if (!cur) return null;
+    const a = state.transactions.filter(t => t.category === name && recent(t)).reduce((s, t) => s + t.amount, 0);
+    const b = state.transactions.filter(t => t.category === name && before(t)).reduce((s, t) => s + t.amount, 0);
+    return b > 0 ? (a - b) / b * 100 : null;
+  };
+  const chg = v => v == null || !isFinite(v) ? "" : `<span class="chg ${v > 0.5 ? "up" : v < -0.5 ? "down" : ""}">${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(0)}%</span>`;
+  const largest = state.transactions.filter(t => t.date.startsWith(yr + "-") && catType(t.category, state.categories) !== "Income").sort((a, b) => b.amount - a.amount).slice(0, 5);
+  const busiest = mStats.map((s, i) => [s.expenses, i]).sort((a, b) => b[0] - a[0])[0];
+  const pctOf = f.budget > 0 ? f.month / f.budget * 100 : 0;
+  el.innerHTML = `<div class="seg-wrap">${years.length > 1 ? segmented(years.slice(0, 4).map(y => [y, y]), yr, "insyear", "Year") : ""}</div>
+  ${cur ? `<div class="hero"><div class="label">Forecast · ${esc(f.monthName)}</div><div class="value">${money(f.month)}</div>
+    ${f.budget > 0 ? `<div class="hero-bar" aria-hidden="true"><div class="${pctOf > 100 ? "over" : ""}" style="width:${Math.min(pctOf, 100)}%"></div></div>` : ""}
+    <div class="meta"><span>Spent so far ${fmt(f.spent)}</span><span>${f.budget > 0 ? (f.month > f.budget ? fmt(f.month - f.budget) + " over budget" : fmt(f.budget - f.month) + " under budget") : (f.billsLeft ? fmt(f.billsLeft) + " in bills still due" : "Projected month-end spending")}</span></div></div>
+  <div class="kpis"><div class="kpi"><div class="label">${esc(f.nextName)} estimate</div><div class="value">${fmt(f.nextMonth)}</div></div>
+    <div class="kpi"><div class="label">${f.year} projected spending</div><div class="value">${fmt(f.yearEnd)}</div></div></div>
+  <p class="group-foot" style="margin:-6px 6px 18px">${f.hasHistory ? "Estimates use your everyday spending rate from this month and the last three, plus bills still due." : "Estimates use this month's everyday spending rate plus bills still due. They improve as you add more months."} Not financial advice.</p>` : ""}
+  <div class="card"><div class="card-h"><h2>Spending by Month · ${esc(yr)}</h2>${yoy != null ? `<span class="muted">${chg(yoy)} vs ${esc(prevYr)}</span>` : ""}</div>
+    <div class="chart-box"><canvas id="chIns" role="img" aria-label="Spending by month"></canvas></div>
+    <div class="stats mt"><div><span class="muted">Spent</span><span class="amt">${money(spentY)}</span></div><div><span class="muted">Avg / month</span><span class="amt">${money(Math.round(spentY / monthsElapsed))}</span></div>
+    <div><span class="muted">Saved</span><span class="amt ${negCls(incY - spentY)}">${incY > 0 ? ((incY - spentY) / incY * 100).toFixed(0) + "%" : "—"}</span></div></div>
+    ${busiest && busiest[0] > 0 ? `<p class="muted mt">Highest month: ${MONTHS_LONG[busiest[1]]} (${fmt(busiest[0])}).</p>` : ""}</div>
+  <div class="group-label">Category Breakdown · ${esc(yr)}</div>
+  ${cats.length ? `<div class="list">${cats.map(c => `<div class="cat-row"><div class="top"><span class="n">${esc(c.name)}</span>${chg(catChange(c.name))}<span class="amt">${fmt(c.cents)}</span><span class="p">${total > 0 ? (c.cents / total * 100).toFixed(1) + "%" : "—"}</span></div>
+      <div class="pbar"><div style="width:${top > 0 ? c.cents / top * 100 : 0}%"></div></div><div class="cat-sub">${fmt(Math.round(c.cents / monthsElapsed))} a month on average${c.type ? " · " + esc(c.type) : ""}</div></div>`).join("")}</div>
+    ${cur ? `<p class="group-foot">Change compares the last three months with the three before.</p>` : ""}`
+    : `<div class="card">${emptyState("chartpie", "No spending in " + yr, "Add expenses to see where your money goes.")}</div>`}
+  ${largest.length ? `<div class="group-label">Largest Expenses · ${esc(yr)}</div><div class="list">${largest.map(txRow).join("")}</div>` : ""}`;
+  const p = pal();
+  drawChart("chIns", { type: "bar", data: { labels: MONTHS, datasets: [
+    { type: "bar", label: yr, data: mStats.map(s => s.expenses / 100), backgroundColor: vGrad(p.accent, .95, .55), borderRadius: 8, maxBarThickness: 16, order: 2 }
+  ].concat(hasPrev ? [{ type: "line", label: prevYr, data: pStats.map(s => s.expenses / 100), borderColor: p.label3, borderWidth: 1.5, borderDash: [4, 4], pointRadius: 0, tension: .35, order: 1 }] : []) },
+    options: { plugins: { legend: { display: hasPrev, position: "bottom" } }, scales: { y: moneyAxis, x: catAxis } } });
+  $$("[data-insyear]", el).forEach(b => b.addEventListener("click", () => { ui.insYear = b.dataset.insyear; render(); }));
+  bindTxRows(el);
+};
+
+/* ---------- PDF reports (jsPDF, self-hosted, loaded on demand) ---------- */
+let pdfLib = null;
+function loadPdfLib() {
+  if (window.jspdf && window.jspdf.jsPDF) return Promise.resolve(window.jspdf.jsPDF);
+  if (pdfLib) return pdfLib;
+  pdfLib = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "vendor/jspdf.umd.min.js"; s.async = true;
+    s.onload = () => (window.jspdf && window.jspdf.jsPDF ? resolve(window.jspdf.jsPDF) : reject(new Error("PDF library failed to load")));
+    s.onerror = () => { pdfLib = null; reject(new Error("PDF library failed to load")); };
+    document.head.appendChild(s);
+  });
+  return pdfLib;
+}
+const pdfText = s => String(s == null ? "" : s).replace(/[\u2212\u2013\u2014]/g, "-").replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\u2026/g, "...").replace(/[^\x20-\x7E\xA0-\xFF]/g, "");
+function reportData(kind, yr, mi) {
+  const mk = yr + "-" + String(mi).padStart(2, "0");
+  const inScope = t => (kind === "month" ? t.date.startsWith(mk) : t.date.startsWith(yr + "-"));
+  const txns = state.transactions.filter(inScope).sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
+  const k = kpis(txns, state.categories, null);
+  const cats = spendingByCategory(txns, state.categories, null);
+  const budgets = {};
+  if (kind === "month") Object.assign(budgets, state.budgets[mk] || {});
+  else Object.keys(state.budgets).filter(x => x.startsWith(yr + "-")).forEach(x => Object.entries(state.budgets[x] || {}).forEach(([n, v]) => { budgets[n] = (budgets[n] || 0) + (v || 0); }));
+  const months = kind === "year" ? MONTHS.map((_, i) => kpis(state.transactions, state.categories, yr + "-" + String(i + 1).padStart(2, "0"))) : null;
+  const paid = state.billsPaid[mk] || {};
+  const bills = kind === "month" ? state.bills.slice().sort((a, b) => a.dueDay - b.dueDay).map(b => ({ name: b.name, amount: b.amount, dueDay: b.dueDay, paid: !!paid[b.name] })) : [];
+  return { kind, mk, yr, mi, title: kind === "month" ? `${MONTHS_LONG[mi - 1]} ${yr}` : yr, txns, k, cats, budgets, months, bills };
+}
+async function makePdf(d, withTx) {
+  const JsPDF = await loadPdfLib();
+  const doc = new JsPDF({ unit: "pt", format: "letter" });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 48;
+  const accent = [70, 80, 224], ink = [20, 20, 24], mute = [110, 110, 120], line = [226, 224, 218], soft = [247, 246, 243];
+  let y = M;
+  const set = (c, size, bold) => { doc.setTextColor(c[0], c[1], c[2]); doc.setFontSize(size); doc.setFont("helvetica", bold ? "bold" : "normal"); };
+  const txt = (s, x, yy, o) => doc.text(pdfText(s), x, yy, o);
+  const money$ = c => pdfText(fmtSigned(c));
+  const fit = (s, w) => { s = pdfText(s); while (s.length > 1 && doc.getTextWidth(s) > w) s = s.slice(0, -2) + "."; return s; };
+  const ensure = h => { if (y + h > H - M - 20) { doc.addPage(); y = M; return true; } return false; };
+  const section = t => { ensure(48); y += 14; set(ink, 13, true); txt(t, M, y); y += 10; doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(0.6); doc.line(M, y, W - M, y); y += 18; };
+  // header
+  doc.setFillColor(accent[0], accent[1], accent[2]); doc.roundedRect(M, y - 4, 22, 22, 5, 5, "F");
+  set([255, 255, 255], 12, true); txt("K", M + 11, y + 11.5, { align: "center" });
+  set(ink, 12, true); txt(APP_NAME, M + 30, y + 11.5);
+  set(mute, 10, false); txt(d.kind === "month" ? "Monthly Report" : "Yearly Report", W - M, y + 11.5, { align: "right" });
+  y += 52; set(ink, 26, true); txt(d.title, M, y);
+  y += 18; set(mute, 10, false); txt(`Prepared ${fmtDate(Date.now())}${currentUser && currentUser.email ? " for " + currentUser.email : ""}`, M, y);
+  // summary tiles
+  y += 22;
+  const tiles = [["Income", money$(d.k.income)], ["Spending", money$(d.k.expenses)], ["Net", money$(d.k.net)], ["Savings rate", d.k.income > 0 ? (d.k.savingsRate * 100).toFixed(1) + "%" : "-"]];
+  const tw = (W - 2 * M - 3 * 10) / 4;
+  tiles.forEach(([l, v], i) => {
+    const x = M + i * (tw + 10);
+    doc.setFillColor(soft[0], soft[1], soft[2]); doc.roundedRect(x, y, tw, 58, 8, 8, "F");
+    set(mute, 9, false); txt(l, x + 12, y + 20);
+    set(l === "Net" && d.k.net < 0 ? [181, 83, 60] : ink, 15, true); txt(fit(v, tw - 20), x + 12, y + 42);
+  });
+  y += 80;
+  // months (year report)
+  if (d.months) {
+    section("Month by Month");
+    const cols = [M, M + 150, M + 270, M + 390];
+    set(mute, 9, true); ["Month", "Income", "Spending", "Net"].forEach((h, i) => txt(h, i ? cols[i] + 110 : cols[i], y, i ? { align: "right" } : undefined)); y += 14;
+    d.months.forEach((mo, i) => {
+      ensure(18); set(ink, 10, false);
+      txt(MONTHS_LONG[i], cols[0], y); txt(money$(mo.income), cols[1] + 110, y, { align: "right" }); txt(money$(mo.expenses), cols[2] + 110, y, { align: "right" });
+      set(mo.net < 0 ? [181, 83, 60] : ink, 10, false); txt(money$(mo.net), cols[3] + 110, y, { align: "right" }); y += 17;
+    });
+  }
+  // categories
+  section("Spending by Category");
+  if (!d.cats.length) { set(mute, 10, false); txt("No spending recorded.", M, y); y += 18; }
+  else {
+    const hasBud = Object.values(d.budgets).some(v => v > 0);
+    set(mute, 9, true); txt("Category", M, y); if (hasBud) txt("Budget", W - M - 170, y, { align: "right" }); txt("Spent", W - M - 80, y, { align: "right" }); txt("Share", W - M, y, { align: "right" }); y += 14;
+    const total = d.cats.reduce((a, c) => a + c.cents, 0), top = d.cats[0].cents;
+    d.cats.forEach(c => {
+      ensure(26); set(ink, 10, false);
+      txt(fit(c.name + (c.type ? "  ·  " + c.type : ""), hasBud ? 230 : 300), M, y);
+      if (hasBud) txt(d.budgets[c.name] ? money$(d.budgets[c.name]) : "-", W - M - 170, y, { align: "right" });
+      set(hasBud && d.budgets[c.name] && c.cents > d.budgets[c.name] ? [181, 83, 60] : ink, 10, true); txt(money$(c.cents), W - M - 80, y, { align: "right" });
+      set(mute, 10, false); txt(total > 0 ? (c.cents / total * 100).toFixed(1) + "%" : "-", W - M, y, { align: "right" });
+      y += 6; doc.setFillColor(236, 235, 230); doc.roundedRect(M, y, 220, 3, 1.5, 1.5, "F");
+      doc.setFillColor(accent[0], accent[1], accent[2]); doc.roundedRect(M, y, Math.max(2, 220 * c.cents / top), 3, 1.5, 1.5, "F"); y += 16;
+    });
+    set(ink, 10, true); txt("Total", M, y + 2); txt(money$(total), W - M - 80, y + 2, { align: "right" }); y += 20;
+  }
+  // bills (month report)
+  if (d.bills.length) {
+    section("Bills");
+    d.bills.forEach(b => {
+      ensure(18); set(ink, 10, false); txt(fit(b.name, 260), M, y); set(mute, 10, false); txt("Due " + ordinal(b.dueDay), M + 280, y);
+      set(b.paid ? [46, 125, 87] : mute, 10, b.paid); txt(b.paid ? "Paid" : "Not marked paid", M + 360, y);
+      set(ink, 10, false); txt(money$(b.amount), W - M, y, { align: "right" }); y += 17;
+    });
+  }
+  // transactions
+  if (withTx) {
+    section(`Transactions (${d.txns.length})`);
+    const head = () => { set(mute, 9, true); txt("Date", M, y); txt("Description", M + 70, y); txt("Category", M + 270, y); txt("Account", M + 380, y); txt("Amount", W - M, y, { align: "right" }); y += 14; };
+    head();
+    if (!d.txns.length) { set(mute, 10, false); txt("No transactions.", M, y); y += 18; }
+    d.txns.forEach(t => {
+      if (ensure(16)) head();
+      const inc = catType(t.category, state.categories) === "Income";
+      set(ink, 9.5, false); txt(t.date, M, y); txt(fit(t.description, 190), M + 70, y); set(mute, 9.5, false); txt(fit(t.category, 100), M + 270, y); txt(fit(t.account, 70), M + 380, y);
+      set(inc ? [46, 125, 87] : ink, 9.5, inc); txt((inc ? "+" : "") + money$(t.amount), W - M, y, { align: "right" }); y += 15;
+    });
+  }
+  // footers
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i); set(mute, 8, false);
+    txt(`${APP_NAME} · ${d.title} · generated on your device`, M, H - 28); txt(`Page ${i} of ${n}`, W - M, H - 28, { align: "right" });
+  }
+  return doc;
+}
+screens.reports = function (el) {
+  if (!isPro()) return proLocked(el, "reports", "doc", "PDF reports are part of Keel Pro", "Create clean monthly and yearly statements of your budget, made on your device.");
+  ui.repKind = ui.repKind || "month"; ui.repMonth = ui.repMonth || CUR_MONTH;
+  if (ui.repTx === undefined) ui.repTx = true;
+  const d = reportData(ui.repKind, Y, ui.repMonth);
+  el.innerHTML = `<div class="seg-wrap">${segmented([["month", "Monthly"], ["year", "Yearly"]], ui.repKind, "repkind", "Report type")}</div>
+    ${ui.repKind === "month" ? monthsBar(ui.repMonth, "rm") : ""}
+    <div class="card report-prev"><div class="card-h"><h2>${esc(d.title)}</h2><span class="muted">${d.txns.length} transaction${d.txns.length === 1 ? "" : "s"}</span></div>
+      <div class="stats"><div><span class="muted">Income</span><span class="amt">${money(d.k.income)}</span></div><div><span class="muted">Spending</span><span class="amt">${money(d.k.expenses)}</span></div>
+      <div><span class="muted">Net</span><span class="amt ${negCls(d.k.net)}">${money(d.k.net, true)}</span></div></div>
+      <p class="muted mt">Includes a summary, ${ui.repKind === "year" ? "month-by-month totals, " : ""}spending by category${ui.repKind === "month" ? " with budgets, bills" : ""}${ui.repTx ? " and every transaction" : ""}.</p></div>
+    <div class="list"><div class="row"><span class="grow"><span class="t">Include transactions</span><span class="s">List every transaction in the period</span></span>${toggleSwitch('id="repTx"', ui.repTx, "Include transactions")}</div></div>
+    <button type="button" class="btn block" id="repGo">${ic("download")}Download PDF</button>
+    <p class="group-foot" style="text-align:center">Reports are created on this device. Nothing is uploaded.</p>`;
+  $$("[data-repkind]", el).forEach(b => b.addEventListener("click", () => { ui.repKind = b.dataset.repkind; render(); }));
+  $$("[data-rm]", el).forEach(b => b.addEventListener("click", () => { ui.repMonth = +b.dataset.rm; render(); }));
+  el.querySelector("#repTx").addEventListener("change", e => { ui.repTx = e.target.checked; render(); });
+  const goBtn = el.querySelector("#repGo");
+  goBtn.addEventListener("click", async () => {
+    setBusy(goBtn, true);
+    try {
+      const doc = await makePdf(d, ui.repTx);
+      doc.save(`Keel-Report-${d.kind === "month" ? d.mk : d.yr}.pdf`);
+      toast("Report ready.");
+    } catch (e) { toast(navigator.onLine ? "Couldn't create the report. Please try again." : "Open Reports once while online so it works offline."); }
+    setBusy(goBtn, false);
+  });
+  if (ui.repKind === "month") scrollMonthsIntoView(el);
+};
+
+/* ---------- App Lock (passcode, this device only; PBKDF2 via WebCrypto) ---------- */
+const b64 = buf => btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const Lock = {
+  shown: false, hiddenAt: 0, entry: "",
+  cfg() { try { const c = JSON.parse(localStorage.getItem(LOCK_KEY) || "null"); return c && c.hash && c.salt ? c : null; } catch (e) { return null; } },
+  enabled() { return !!this.cfg(); },
+  saveCfg(c) { try { localStorage.setItem(LOCK_KEY, JSON.stringify(c)); } catch (e) { /* ignore */ } },
+  async derive(pin, salt, iter) {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+    return b64(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, key, 256));
+  },
+  async set(pin, after) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iter = 210000;
+    const prev = this.cfg();
+    this.saveCfg({ v: 1, salt: b64(salt), iter, hash: await this.derive(pin, salt, iter), after: after != null ? after : prev ? prev.after : 60, fails: 0, until: 0 });
+  },
+  async check(pin) {
+    const c = this.cfg();
+    if (!c) return true;
+    const h = await this.derive(pin, unb64(c.salt), c.iter || 210000);
+    let diff = h.length ^ c.hash.length;
+    for (let i = 0; i < Math.min(h.length, c.hash.length); i++) diff |= h.charCodeAt(i) ^ c.hash.charCodeAt(i);
+    return diff === 0;
+  },
+  clear() { try { localStorage.removeItem(LOCK_KEY); } catch (e) { /* ignore */ } this.hide(); },
+  show() {
+    if (!this.enabled()) return;
+    const root = $("#lock");
+    if (!root) return;
+    closeAllSheets();
+    this.shown = true; this.entry = "";
+    document.documentElement.classList.add("locked");
+    root.hidden = false;
+    root.innerHTML = `<div class="lock-in"><img class="lock-mark" src="apple-touch-icon.png" alt="" width="64" height="64"><h1>Enter Passcode</h1>
+      <p class="lock-msg" id="lockMsg" role="status" aria-live="polite">${esc(APP_NAME)} is locked</p>
+      <div class="lock-dots" id="lockDots" aria-hidden="true">${"<i></i>".repeat(6)}</div>
+      <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-key="${n}" aria-label="${n}">${n}</button>`).join("")}
+        <span></span><button type="button" data-key="0" aria-label="0">0</button><button type="button" class="kp-del" data-key="del" aria-label="Delete">${ic("chevL")}</button></div>
+      <button type="button" class="linkbtn" id="lockForgot">Forgot Passcode?</button></div>`;
+    $$("[data-key]", root).forEach(b => b.addEventListener("click", () => this.key(b.dataset.key)));
+    root.querySelector("#lockForgot").addEventListener("click", () => lockForgot());
+    this.paint();
+    setTimeout(() => { const f = root.querySelector('[data-key="1"]'); if (f) try { f.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 50);
+  },
+  hide() {
+    this.shown = false; this.entry = "";
+    document.documentElement.classList.remove("locked");
+    const root = $("#lock"); if (root) { root.hidden = true; root.innerHTML = ""; }
+  },
+  paint(state2) {
+    const dots = $("#lockDots"); if (!dots) return;
+    $$("i", dots).forEach((d, i) => d.classList.toggle("on", i < this.entry.length));
+    dots.classList.toggle("bad", state2 === "bad");
+  },
+  async key(k) {
+    if (!this.shown) return;
+    const c = this.cfg(), msg = $("#lockMsg");
+    if (c && c.until && Date.now() < c.until) { msg.textContent = `Too many attempts. Try again in ${Math.ceil((c.until - Date.now()) / 1000)} seconds.`; return; }
+    if (msg && this.entry.length === 0) msg.textContent = `${APP_NAME} is locked`;
+    if (k === "del") { this.entry = this.entry.slice(0, -1); this.paint(); return; }
+    if (this.entry.length >= 6) return;
+    this.entry += k; this.paint();
+    if (this.entry.length < 6) return;
+    const ok = await this.check(this.entry);
+    if (ok) { const cc = this.cfg(); if (cc) { cc.fails = 0; cc.until = 0; this.saveCfg(cc); } this.hide(); if (appShown) requestRender(); return; }
+    const cc = this.cfg() || {};
+    cc.fails = (cc.fails || 0) + 1;
+    if (cc.fails >= 5) cc.until = Date.now() + Math.min(30000 * Math.pow(2, cc.fails - 5), 15 * 60000);
+    this.saveCfg(cc);
+    this.paint("bad");
+    msg.textContent = cc.until && cc.until > Date.now() ? `Too many attempts. Try again in ${Math.ceil((cc.until - Date.now()) / 1000)} seconds.` : "Wrong passcode. Try again.";
+    setTimeout(() => { this.entry = ""; this.paint(); }, 450);
+  },
+  start() {
+    document.addEventListener("keydown", e => {
+      if (!this.shown) return;
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); this.key(e.key); }
+      else if (e.key === "Backspace") { e.preventDefault(); this.key("del"); }
+    });
+    document.addEventListener("visibilitychange", () => {
+      const c = this.cfg();
+      if (!c) return;
+      if (document.hidden) { this.hiddenAt = Date.now(); if (!c.after) this.show(); }
+      else if (!this.shown && this.hiddenAt && Date.now() - this.hiddenAt >= (c.after || 0) * 1000) this.show();
+    });
+    if (this.enabled()) this.show();
+  }
+};
+async function lockForgot() {
+  const signedIn = !!currentUser;
+  const ok = await new Promise(resolve => {
+    // the lock covers the app, so this alert is shown above it
+    openSheet({ alert: true, body: `<h4>Forgot Passcode?</h4><p class="msg">${signedIn ? "To reset App Lock, sign out on this device. Your budget stays safe in your account — sign back in to continue." : "To reset App Lock, the budget saved on this device will be erased."}${signedIn && meta.dirty ? " Changes that haven't synced yet will be lost." : ""}</p>
+      <div class="sheet-actions"><button type="button" class="btn block destructive" data-ok>${signedIn ? "Sign Out and Reset" : "Erase and Reset"}</button><button type="button" class="btn block gray" data-close>Cancel</button></div>`,
+      onMount: (sheet, close) => sheet.querySelector("[data-ok]").addEventListener("click", () => close(true)), onClose: r => resolve(r === true) });
+    document.documentElement.classList.add("lock-alert");
+  });
+  document.documentElement.classList.remove("lock-alert");
+  if (!ok) return;
+  const uid = currentUser && currentUser.id;
+  teardownUser();
+  if (uid) { clearUserData(uid); try { await sb.auth.signOut({ scope: "local" }); } catch (e) { /* ignore */ } }
+  clearGuestData();
+  Lock.clear();
+  startGuest({ blank: true });
+  toast(uid ? "Signed out and App Lock turned off. Sign in to continue." : "App Lock turned off.");
+}
+function appLockSheet() {
+  if (!Lock.enabled() && !needPro("lock", "App Lock isn't available.")) return;
+  if (!Lock.enabled() && !currentUser) return toast("Sign in to use App Lock.");
+  const c = Lock.cfg();
+  const pinField = (id, label) => `<div class="f"><label for="${id}">${label}</label><input id="${id}" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="6 digits"></div>`;
+  const pinOk = v => /^\d{6}$/.test(v);
+  if (!c) {
+    openSheet({
+      title: "App Lock",
+      body: `<form id="lkForm" class="stack" novalidate><div class="big-icon">${ic("lock")}</div>
+        <p class="msg" style="text-align:center;margin:0">Choose a 6-digit passcode. ${esc(APP_NAME)} asks for it when you open the app on this device.</p>
+        <div class="fieldset">${pinField("lkNew", "Passcode")}${pinField("lkNew2", "Confirm")}</div>
+        <div class="notice error" id="lkErr" hidden></div><button type="submit" class="btn block" id="lkGo">Turn On App Lock</button>
+        <p class="note muted" style="text-align:center;font-size:13px">The passcode stays on this device and is stored only as a secure hash. If you forget it, sign out to reset it — your budget stays safe in your account.</p></form>`,
+      onMount(sheet, close) {
+        const err = sheet.querySelector("#lkErr"), btn = sheet.querySelector("#lkGo");
+        sheet.querySelector("#lkForm").addEventListener("submit", async e => {
+          e.preventDefault();
+          const a = sheet.querySelector("#lkNew").value, b = sheet.querySelector("#lkNew2").value;
+          const fail = m => { err.innerHTML = ic("alert") + `<div>${esc(m)}</div>`; err.hidden = false; };
+          if (!pinOk(a)) return fail("Use exactly 6 digits.");
+          if (a !== b) return fail("The passcodes don't match.");
+          if (/^(\d)\1{5}$/.test(a) || a === "123456" || a === "654321") return fail("Choose a passcode that's harder to guess.");
+          setBusy(btn, true);
+          try { await Lock.set(a, 60); close(true); requestRender(); toast("App Lock is on."); }
+          catch (ex) { setBusy(btn, false, "Turn On App Lock"); fail("This browser can't set a passcode."); }
+        });
+      }
+    });
+    return;
+  }
+  const afters = [[0, "Immediately"], [60, "1 min"], [300, "5 min"], [900, "15 min"]];
+  openSheet({
+    title: "App Lock",
+    body: `<div class="stack"><div class="list"><div class="row has-ico"><span class="ico">${ic("lock")}</span><span class="grow"><span class="t">App Lock is on</span><span class="s">On this device</span></span></div></div>
+      <div><div class="group-label" style="margin-top:0">Require passcode</div><div class="card" style="padding:12px;margin:0">${segmented(afters.map(([v, l]) => [String(v), l]), String(c.after || 0), "lkafter", "Require passcode")}</div></div>
+      <form id="lkForm" class="stack" novalidate><div class="fieldset">${pinField("lkCur", "Current")}${pinField("lkNew", "New")}</div>
+        <div class="notice error" id="lkErr" hidden></div>
+        <button type="submit" class="btn block tinted" id="lkChange">Change Passcode</button>
+        <button type="button" class="btn block destructive tinted" id="lkOff">Turn Off App Lock</button></form></div>`,
+    onMount(sheet, close) {
+      const err = sheet.querySelector("#lkErr");
+      const fail = m => { err.innerHTML = ic("alert") + `<div>${esc(m)}</div>`; err.hidden = false; };
+      $$("[data-lkafter]", sheet).forEach(b => b.addEventListener("click", () => {
+        const cc = Lock.cfg(); if (!cc) return; cc.after = +b.dataset.lkafter; Lock.saveCfg(cc); setSegment(b.parentNode, b.dataset.lkafter, "lkafter");
+      }));
+      sheet.querySelector("#lkForm").addEventListener("submit", async e => {
+        e.preventDefault(); err.hidden = true;
+        const cur = sheet.querySelector("#lkCur").value, nw = sheet.querySelector("#lkNew").value;
+        if (!(await Lock.check(cur))) return fail("Your current passcode is incorrect.");
+        if (!pinOk(nw)) return fail("Your new passcode needs exactly 6 digits.");
+        await Lock.set(nw); close(true); toast("Passcode changed.");
+      });
+      sheet.querySelector("#lkOff").addEventListener("click", async () => {
+        err.hidden = true;
+        const cur = sheet.querySelector("#lkCur").value;
+        if (!cur) return fail("Enter your current passcode to turn App Lock off.");
+        if (!(await Lock.check(cur))) return fail("Your current passcode is incorrect.");
+        Lock.clear(); close(true); requestRender(); toast("App Lock is off.");
+      });
+    }
+  });
+}
+
+/* ---------- Premium themes (calm private-banking palettes) ---------- */
+const PALETTES = [
+  ["ivory", "Ivory", false, ["#F7F6F3", "#4650E0"]],
+  ["slate", "Slate", true, ["#F4F5F7", "#2F4A6D"]],
+  ["evergreen", "Evergreen", true, ["#F5F5F0", "#2D5A4A"]],
+  ["graphite", "Graphite", true, ["#F6F6F5", "#2B2B30"]],
+  ["bordeaux", "Bordeaux", true, ["#F8F5F2", "#6E2638"]]
+];
+function currentPalette() {
+  let p = "ivory";
+  try { p = localStorage.getItem(PALETTE_KEY) || "ivory"; } catch (e) { /* ignore */ }
+  const def = PALETTES.find(x => x[0] === p);
+  if (!def || (def[2] && !isPro())) return "ivory"; // premium palettes need Pro (the choice is kept for when Pro returns)
+  return p;
+}
+function palettePicker() {
+  if (!proVisible()) return "";
+  const cur = currentPalette();
+  return `<div class="palettes" role="radiogroup" aria-label="Theme">${PALETTES.filter(p => !p[2] || proVisible()).map(([id, name, prem, [bg, ac]]) =>
+    `<button type="button" role="radio" class="pal${id === cur ? " on" : ""}" aria-checked="${id === cur}" data-palette="${id}"><span class="sw" style="background:${bg}"><i style="background:${ac}"></i></span><span class="nm">${esc(name)}</span>${prem && !isPro() ? `<span class="lk">${ic("lock")}</span>` : ""}</button>`).join("")}</div>`;
+}
+function setPalette(id) {
+  const def = PALETTES.find(x => x[0] === id);
+  if (!def) return;
+  if (def[2] && !needPro("themes")) return;
+  try { localStorage.setItem(PALETTE_KEY, id); } catch (e) { /* ignore */ }
+  applyTheme();
+}
+
 /* ================= 10. BOOT ================= */
 const urlFlags = { confirmed: /(^|[#&])type=(signup|email_change|invite)(&|$)/.test(location.hash) };
 (function readUrlErrors() {
@@ -2036,6 +2851,11 @@ const urlFlags = { confirmed: /(^|[#&])type=(signup|email_change|invite)(&|$)/.t
   }
 })();
 
+(function readProReturn() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("pro") === "success") { Pro.welcomePending = true; history.replaceState(null, "", location.pathname + location.hash); }
+})();
+
 document.addEventListener("click", e => {
   const g = e.target.closest("[data-go]");
   if (g && !e.defaultPrevented) { e.preventDefault(); go(g.dataset.go); return; }
@@ -2045,6 +2865,8 @@ document.addEventListener("click", e => {
     if (inp) { const show = inp.type === "password"; inp.type = show ? "text" : "password"; r.innerHTML = ic(show ? "eyeOff" : "eye"); r.setAttribute("aria-label", show ? "Hide password" : "Show password"); }
     return;
   }
+  const pw = e.target.closest("[data-paywall]");
+  if (pw) { e.preventDefault(); openPaywall(pw.dataset.paywall); return; }
   const a = e.target.closest("[data-action]");
   if (!a) return;
   switch (a.dataset.action) {
@@ -2058,6 +2880,8 @@ document.addEventListener("click", e => {
     case "import-legacy": offerImport(true); break;
     case "sync-now": meta.dirty ? Sync.push() : Sync.pull(true); break;
     case "resend": resendConfirmation(); break;
+    case "pro": isPro() ? openProSheet() : openPaywall(); break;
+    case "app-lock": appLockSheet(); break;
   }
 });
 window.addEventListener("resize", () => layoutSegments());
@@ -2065,7 +2889,10 @@ window.addEventListener("resize", () => layoutSegments());
 const AUTH_STORAGE_KEY = "budgetApp.auth";
 function init() {
   applyTheme();
+  Lock.start();
   registerSW();
+  window.addEventListener("focus", () => { if (currentUser) Pro.refresh(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && currentUser) Pro.refresh().then(() => setTimeout(runAutoPost, 1500)); });
   $("#addBtn").addEventListener("click", () => openTxSheet());
   // Not connected to Supabase (or the library failed to load): the app still works fully in guest mode.
   if (!IS_CONFIGURED || !window.supabase || !window.supabase.createClient) { startGuest(); return; }

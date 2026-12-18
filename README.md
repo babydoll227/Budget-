@@ -111,7 +111,7 @@ Security headers, `/` → `index.html`, `sw.js` no-cache and `assetlinks.json` a
 - **Sync** (signed in only) — local-first. Each user's budget is cached in `localStorage` under `budgetApp.v2.<user id>`. Every edit saves locally at once and upserts `public.budgets` ~1.5 s later. Last write wins on `updated_at`. Pulls on sign-in, on app focus / becoming visible, and every 3 minutes while visible (no realtime channel). Offline edits are kept and pushed on reconnect. Status pill: **Saved / Syncing / Offline** (or “Not synced” with automatic retry).
 - **Import** — on a device that has the old `budgetApp.v1` data, the app offers to import it (into the guest budget, or into the account when signed in; also available later in Settings).
 - **Delete account** — Settings → Delete Account → type `DELETE` → `rpc('delete_user')` → local data cleared → signed out → fresh, empty guest budget.
-- **Service worker** — versioned cache (`keel-v2.2-<content hash>`, hash stamped at build; bump the prefix for major releases); network-first for pages, cache-first for static files; never caches Supabase or non-GET requests. Updates are never forced mid-use: an “Update ready — Tap to refresh” pill appears, and if not tapped the update is applied automatically the next time the app is backgrounded or opened. Checks for updates on load, hourly and when the app becomes visible.
+- **Service worker** — versioned cache (`keel-v2.5-pro-2.1.0-<content hash>`, hash stamped at build; bump the prefix for major releases); network-first for pages, cache-first for static files; never caches Supabase or non-GET requests. Updates are never forced mid-use: an “Update ready — Tap to refresh” pill appears, and if not tapped the update is applied automatically the next time the app is backgrounded or opened. Checks for updates on load, hourly and when the app becomes visible.
 - **CSP** — `script-src 'self'`: no inline scripts or inline event handlers anywhere (CI enforces this). All user text inserted into HTML is escaped.
 
 ## 7. Android (Google Play, TWA) — moving to the new domain
@@ -150,3 +150,27 @@ Verify with Google's Statement List tester or `adb shell pm get-app-links <packa
 - **security.txt** `Expires: 2027-12-13` — renew yearly (CI fails once it has passed, as a reminder).
 - Updating supabase-js: download `https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js` into `public/vendor/`.
 - Changing the app name: set `APP_NAME` (the app, manifest and policy pages pick it up); regenerate icons with `python3 design/make_icons.py` (needs `pip install cairosvg pillow`) if you change the brand.
+
+## 10. Keel Pro (paid tier, v2.1.0)
+
+**What it is.** An optional subscription: $3.99/month or $29.99/year, 7-day free trial, cancel anytime. Free stays exactly as it was. Pro adds Insights (yearly trends, category breakdowns, simple spending forecast), unlimited savings goals and custom categories (free: 3 goals / 5 custom categories, applied only when *adding* beyond that; nothing existing is ever removed or locked), upcoming bills on Home + automatic recurring transactions, PDF reports (jsPDF, self-hosted in `public/vendor/`, loaded on demand), App Lock (6-digit passcode, PBKDF2-SHA-256 via WebCrypto, this device only) and premium themes (Slate, Evergreen, Graphite, Bordeaux). Pro requires a free Keel account.
+
+**How buying works (no server holds the Stripe secret key).**
+- More → **Keel Pro** → paywall → Stripe **Payment Link** opened with `?client_reference_id=<supabase user id>&prefilled_email=<email>` → after payment Stripe redirects to `/?pro=success` and the app polls for the new status.
+- Stripe → webhook → Supabase Edge Function **`stripe-webhook`** (`supabase/functions/stripe-webhook/index.ts`, deployed with `verify_jwt = false`). It verifies the `Stripe-Signature` (HMAC-SHA256, WebCrypto, 5-minute tolerance; unsigned → 400) using the function secret `STRIPE_WEBHOOK_SECRET`, then upserts `public.subscriptions` with the service role. Only Keel's two Payment Links / two prices are processed (the Stripe account also sells other products).
+- `public.subscriptions` (see `supabase/schema.sql` §5): one row per Stripe subscription; RLS lets a signed-in user **select** only rows where `user_id = auth.uid()`; no client writes. `trialing` / `active` = Pro. The app caches status per user in localStorage (`budgetApp.pro.<uid>`) for offline use and refreshes on sign-in and focus.
+- **Manage Subscription** opens the Stripe customer portal login page (configuration `bpc_1UntgMFpCxp9RwQ4fTEG3YG7`), where the customer signs in with their email to cancel, switch plan, update card or get invoices.
+
+| Stripe object | ID |
+|---|---|
+| Product "Keel Pro" | `prod_VpYnGpULwej3Ll` |
+| Price monthly $3.99 | `price_1UntgLFpCxp9RwQ40e8tjHxI` |
+| Price yearly $29.99 | `price_1UntgLFpCxp9RwQ49FhGuYs4` |
+| Payment Link monthly | `plink_1UntgLFpCxp9RwQ4Cby9fHGV` — https://buy.stripe.com/fZuaEX4Iv0XPe9h3di2oE0g |
+| Payment Link yearly | `plink_1UntgLFpCxp9RwQ4XDkuFdNX` — https://buy.stripe.com/6oUdR9ej55e5d5d15a2oE0h |
+| Webhook endpoint | `we_1Unth8FpCxp9RwQ4EiBBJA0Y` → `https://ifjvzpdzbpjpaustfwqq.supabase.co/functions/v1/stripe-webhook` (checkout.session.completed, customer.subscription.created/updated/deleted) |
+| Customer portal | https://billing.stripe.com/p/login/aFa28rfn97mdfdl7ty2oE02 |
+
+If you ever recreate a Payment Link or price, update `PRO_LINKS` / `PRO_PORTAL` in `public/app.js` **and** `KEEL_PRICES` / `KEEL_PAYMENT_LINKS` in the Edge Function, then redeploy both. A user who paid without being signed in (no `client_reference_id`) is not linked automatically: set `user_id` on their `subscriptions` row by hand.
+
+**Store wrappers.** Google Play forbids non-Play billing for digital features, and the Microsoft Store package loads this same site, so all purchase UI (Pro row, paywall, prices, Payment Links, portal link, web-only FAQ/terms sections) is hidden when the app runs inside a store wrapper. Detection (`STORE` in `app.js`): Android TWA = `document.referrer` starts with `android-app://` on first load (remembered in sessionStorage **and** localStorage); Windows = `window.chrome.webview` or a `MSAppHost` / `WebView2` user agent (remembered), or — conservatively, per session — any Windows launch in standalone/window-controls-overlay display mode. Existing subscribers still get Pro features there after signing in.

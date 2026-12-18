@@ -103,3 +103,38 @@ grant  execute on function public.delete_user() to authenticated;
 -- 5. Quick self-check (optional): should list the 4 policies above.
 -- select policyname, cmd, roles from pg_policies where tablename = 'budgets';
 -- ---------------------------------------------------------------------
+-- ---------------------------------------------------------------------
+-- 5. Keel Pro subscriptions (written ONLY by the stripe-webhook Edge Function
+--    with the service role; users can read their own rows, nothing else).
+--    One row per Stripe subscription. user_id comes from the Payment Link's
+--    client_reference_id at checkout.session.completed; subscription events
+--    update status. last_event_at stops an older event overwriting a newer one.
+-- ---------------------------------------------------------------------
+create table if not exists public.subscriptions (
+  stripe_subscription_id text        primary key,
+  user_id                uuid        references auth.users (id) on delete cascade,
+  stripe_customer_id     text,
+  status                 text,
+  price_id               text,
+  plan                   text,
+  current_period_end     timestamptz,
+  cancel_at_period_end   boolean     not null default false,
+  last_event_at          bigint      not null default 0,
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz not null default now()
+);
+create index if not exists subscriptions_user_id_idx  on public.subscriptions (user_id);
+create index if not exists subscriptions_customer_idx on public.subscriptions (stripe_customer_id);
+comment on table public.subscriptions is 'Keel Pro subscription status mirrored from Stripe by the stripe-webhook function. No payment details are stored.';
+
+alter table public.subscriptions enable row level security;
+alter table public.subscriptions force  row level security;
+drop policy if exists "subscriptions_select_own" on public.subscriptions;
+create policy "subscriptions_select_own" on public.subscriptions
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+revoke all on table public.subscriptions from public;
+revoke all on table public.subscriptions from anon;
+revoke all on table public.subscriptions from authenticated;
+grant select on table public.subscriptions to authenticated;
+grant all on table public.subscriptions to service_role;
